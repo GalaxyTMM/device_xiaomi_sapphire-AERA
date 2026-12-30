@@ -21,7 +21,9 @@ $(call inherit-product-if-exists, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 TARGET_OTA_ASSERT_DEVICE := sapphire,sapphiren
 
 # Boot control, Firmware
+# Use standard AOSP/HIDL boot@1.2-impl (misc BCB-based; no raw UFS Boot LUN switching)
 PRODUCT_PACKAGES += \
+    android.hardware.boot@1.2-impl.recovery \
     miui_prebuilt
 
 # FastbootD support
@@ -48,9 +50,9 @@ PRODUCT_PACKAGES += \
     otapreopt_script \
     checkpoint_gc
 
-# API
-PRODUCT_SHIPPING_API_LEVEL  := 31
-BOARD_SHIPPING_API_LEVEL    := 31
+# API (Redmi Note 13 4G shipped with Android 13 / API 33)
+PRODUCT_SHIPPING_API_LEVEL  := 33
+BOARD_SHIPPING_API_LEVEL    := 33
 PRODUCT_TARGET_VNDK_VERSION := 33
 
 # Kernel is excluded from recovery.img (lives in boot), so skip VINTF kernel config extraction

@@ -102,15 +102,12 @@ BOARD_QTI_DYNAMIC_PARTITIONS_PARTITION_LIST += \
     product \
     vendor \
     vendor_dlkm \
+    system_dlkm \
     odm
 
 BOARD_PARTITION_LIST := $(call to-upper, $(BOARD_QTI_DYNAMIC_PARTITIONS_PARTITION_LIST))
 $(foreach p, $(BOARD_PARTITION_LIST), $(eval BOARD_$(p)IMAGE_FILE_SYSTEM_TYPE := erofs))
 $(foreach p, $(BOARD_PARTITION_LIST), $(eval TARGET_COPY_OUT_$(p) := $(call to-lower, $(p))))
-
-BOARD_PARTITION_LIST += SYSTEM_DLKM
-TARGET_COPY_OUT_SYSTEM_DLKM := system_dlkm
-BOARD_SYSTEM_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
 
 # Filesystems
 TARGET_USERIMAGES_USE_EXT4 := true
@@ -118,7 +115,7 @@ TARGET_USERIMAGES_USE_F2FS := true
 TARGET_USES_MKE2FS         := true
 RECOVERY_SDCARD_ON_DATA    := true
 
-# Workaround for error copying vendor files to recovery ramdisk
+# Workaround for error copying vendor files to recovery ramdisk (overrides erofs above)
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 
 # System Properties
@@ -166,7 +163,7 @@ AERA_LOAD_VENDOR_MODULES := "msm_drm.ko panel_event_notifier.ko xiaomi_touch_gam
 # Anti-EDL / Fastboot-safe defaults
 AERA_ENABLE_EFISP          := 0
 AERA_HAS_EDL_MODE          := false
-AERA_NO_FASTBOOT_BOOT      := false
+AERA_NO_FASTBOOT_BOOT      := true
 AERA_NO_REBOOT_BOOTLOADER  := false
 
 AERA_BATTERY_SYSFS_WAIT_SECONDS          := 6

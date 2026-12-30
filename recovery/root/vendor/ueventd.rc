@@ -446,6 +446,7 @@ subsystem mem_buf_vm
 /sys/class/dual_role_usb/*	mode		0660	system	system
 
 # USB Dynamic Disable
+/sys/bus/platform/devices/4e00000.ssusb	dynamic_disable	0220	root	usb
 /sys/bus/platform/devices/a600000.ssusb	dynamic_disable	0220	root	usb
 
 #Memory Offline

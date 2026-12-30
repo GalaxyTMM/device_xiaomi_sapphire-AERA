@@ -1,4 +1,4 @@
-# device_xiaomi_tapas-recovery
+# device_xiaomi_sapphire-AERA
 
 Redmi Note 13 4G (codenamed _"sapphire/sapphiren"_) is a mid-range smartphone from Xiaomi luanched in January 2024.
 Port from tapas(Redmi Note 12 4G)

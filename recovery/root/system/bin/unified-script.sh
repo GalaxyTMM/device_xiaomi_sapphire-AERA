@@ -40,7 +40,7 @@ load_sapphiren()
 {
     echo "I:Variant-Script: Loaded sapphiren (NFC) variant" | tee -a $LOG_PATH
     setdevicename "sapphiren"
-    setdevicemodel "2312DRAABC"
+    setdevicemodel "23129RAA4G"
 }
 
 variant=$(resetprop ro.boot.hwname)

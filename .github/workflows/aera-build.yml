@@ -271,7 +271,114 @@ jobs:
                   else:
                       print(f"  WARN not present in ramdisk: {rel}")
 
-          print("PASS [Anti-EDL Gate]: All integrity, size, header, fstab, init.rc, and permission checks passed!")
+              # Verify all regular files in sbin/ are executable
+              sbin_dir = os.path.join(extract_dir, "sbin")
+              if os.path.isdir(sbin_dir):
+                  non_exec = []
+                  for fn in sorted(os.listdir(sbin_dir)):
+                      fp = os.path.join(sbin_dir, fn)
+                      if os.path.isfile(fp) and not os.path.islink(fp):
+                          if not (os.stat(fp).st_mode & 0o111):
+                              non_exec.append(fn)
+                  if non_exec:
+                      fail(f"Non-executable files in sbin/: {non_exec}")
+                  print("  OK all regular files in sbin/ are executable")
+
+              # Verify SM6225 UFS path in recovery.fstab
+              rfstab = os.path.join(extract_dir, "system/etc/recovery.fstab")
+              if os.path.isfile(rfstab):
+                  ftxt = open(rfstab, errors="replace").read()
+                  if "1d84000.ufshc" in ftxt:
+                      fail("Wrong UFS controller 1d84000.ufshc in recovery.fstab (SM6225 uses 4804000.ufshc)")
+                  if "4804000.ufshc" not in ftxt:
+                      fail("Missing SM6225 UFS controller 4804000.ufshc in recovery.fstab")
+                  print("  OK recovery.fstab uses SM6225 4804000.ufshc")
+
+              # Verify SM6225 USB init has no invalid :- syntax, no dead g2, no a600000.ssusb
+              usb_rc = os.path.join(extract_dir, "init.recovery.usb.rc")
+              if os.path.isfile(usb_rc):
+                  utxt = open(usb_rc, errors="replace").read()
+                  for bad in ("${ro.boot.usb.dwc3_msm:-", "usb_gadget/g2", "a600000.ssusb"):
+                      if bad in utxt:
+                          fail(f"Invalid/wrong entry in init.recovery.usb.rc: {bad!r}")
+                  if "4e00000.ssusb" not in utxt:
+                      fail("Missing SM6225 USB controller 4e00000.ssusb in init.recovery.usb.rc")
+                  print("  OK init.recovery.usb.rc uses 4e00000.ssusb cleanly")
+
+              # Verify modules.load.recovery has 0 duplicates, 0 missing .ko, and no qcom-dload-mode.ko
+              mod_dir = os.path.join(extract_dir, "vendor/lib/modules/1.1")
+              mlr = os.path.join(mod_dir, "modules.load.recovery")
+              if os.path.isfile(mlr):
+                  seen = set()
+                  dups = []
+                  missing_ko = []
+                  for raw in open(mlr, errors="replace").read().splitlines():
+                      mname = raw.strip()
+                      if not mname:
+                          continue
+                      if mname == "qcom-dload-mode.ko":
+                          fail("Forbidden EDL module qcom-dload-mode.ko in modules.load.recovery!")
+                      if mname in seen:
+                          dups.append(mname)
+                      seen.add(mname)
+                      if not os.path.isfile(os.path.join(mod_dir, mname)):
+                          missing_ko.append(mname)
+                  if dups:
+                      fail(f"Duplicate entries in modules.load.recovery: {dups}")
+                  if missing_ko:
+                      fail(f"Missing .ko files referenced in modules.load.recovery: {missing_ko}")
+                  print(f"  OK modules.load.recovery ({len(seen)} unique existing modules)")
+
+              # Verify vibrator compatibility symlink/lib exists and resolves
+              vib_lib = os.path.join(extract_dir, "system/lib64/android.hardware.vibrator-V1-ndk_platform.so")
+              if not os.path.exists(vib_lib):
+                  fail("Missing or dangling android.hardware.vibrator-V1-ndk_platform.so")
+              print("  OK android.hardware.vibrator-V1-ndk_platform.so resolves")
+
+              # Check bootctrl HAL impl presence
+              boot_impls = []
+              for hw_rel in ("system/lib64/hw", "vendor/lib64/hw"):
+                  hw_dir = os.path.join(extract_dir, hw_rel)
+                  if os.path.isdir(hw_dir):
+                      for fn in sorted(os.listdir(hw_dir)):
+                          if fn.startswith("android.hardware.boot") and fn.endswith(".so"):
+                              boot_impls.append(f"{hw_rel}/{fn}")
+              if boot_impls:
+                  print(f"  OK bootctrl impl present: {boot_impls}")
+              else:
+                  print("  WARN no android.hardware.boot*.so impl found in hw/")
+
+              # Check DT_NEEDED for critical binaries if readelf is available
+              if subprocess.run(["which", "readelf"], capture_output=True).returncode == 0:
+                  lib_dirs = [os.path.join(extract_dir, d) for d in ("system/lib64", "system/lib64/bootstrap", "vendor/lib64", "system/lib64/hw", "vendor/lib64/hw")]
+                  provided = set()
+                  for ld in lib_dirs:
+                      if os.path.isdir(ld):
+                          for fn in os.listdir(ld):
+                              if fn.endswith(".so") and os.path.exists(os.path.join(ld, fn)):
+                                  provided.add(fn)
+                  crit_bins = [
+                      "system/bin/init",
+                      "system/bin/recovery",
+                      "system/bin/adbd",
+                      "system/bin/fastbootd",
+                      "vendor/bin/qseecomd",
+                      "vendor/bin/hw/android.hardware.security.keymint-service-qti",
+                      "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
+                      "vendor/bin/hw/vendor.xiaomi.hardware.vibratorfeature.service",
+                  ]
+                  for rel in crit_bins:
+                      bp = os.path.join(extract_dir, rel)
+                      if not os.path.isfile(bp):
+                          continue
+                      out = subprocess.check_output(["readelf", "-d", bp], text=True, stderr=subprocess.DEVNULL)
+                      needed = re.findall(r"Shared library: \[([^\]]+)\]", out)
+                      miss = [lib for lib in needed if lib not in provided]
+                      if miss:
+                          fail(f"Missing DT_NEEDED libs for {rel}: {miss}")
+                      print(f"  OK DT_NEEDED: {rel} ({len(needed)} libs)")
+
+          print("PASS [Anti-EDL Gate]: All integrity, size, header, fstab, usb, modules, DT_NEEDED, and permission checks passed!")
           PY
 
       - name: Upload workflow artifact
@@ -291,7 +398,8 @@ jobs:
             Automated AERA Recovery 16.0 build for Xiaomi Redmi Note 13 4G (`sapphire` / `sapphiren`).
             - Manifest: `AERA-Recovery/android_manifest` (`${{ github.event.inputs.MANIFEST_BRANCH }}`)
             - Target: `twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}`
-            - Anti-EDL Gate: PASSED (size <= 100 MiB, header v4 valid, critical partitions isolated, no dangerous scripts)
-            - Safe test first: `fastboot boot recovery.img` (if supported by bootloader) or `fastboot flash recovery_a recovery.img` (keeping slot B untouched)
+            - Anti-EDL Gate: PASSED (size <= 100 MiB, header v4 valid, critical partitions isolated, SM6225 UFS/USB verified, modules/DT_NEEDED/perms verified)
+            - Flash (keep stock `recovery.img` backup ready; do NOT use `fastboot boot recovery.img` on sapphire):
+              `fastboot flash recovery_a recovery.img` (or `recovery_b` for active slot, or `fastboot flash recovery_ab recovery.img`)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
