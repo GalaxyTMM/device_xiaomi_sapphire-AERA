@@ -16,7 +16,7 @@
 # Other partitions
 /cust                  erofs   /dev/block/bootdevice/by-name/cust                                 flags=display="Cust";backup=1;flashimg=1
 /cache                 ext4    /dev/block/bootdevice/by-name/rescue                               flags=display="Cache";wipeingui;wipeduringfactoryreset
-/logo                  emmc    /dev/block/bootdevice/by-name/logo                                 flags=display="Logo";flashimg=1
+/logo                  emmc    /dev/block/bootdevice/by-name/logo                                 flags=display="Logo";backup=1
 /misc                  emmc    /dev/block/bootdevice/by-name/misc
 
 # VBMeta/AVB partitions
@@ -24,18 +24,18 @@
 /vbmeta                emmc    /dev/block/bootdevice/by-name/vbmeta                               flags=display="VBMeta";backup=1;slotselect;flashimg=1
 /vbmeta_system         emmc    /dev/block/bootdevice/by-name/vbmeta_system                        flags=display="VBMeta_System";backup=1;slotselect;flashimg=1
 
-# Persistent Firmware & Properties
-/persist               ext4    /dev/block/bootdevice/by-name/persist                              flags=display="Persist"
-/persist_image         emmc    /dev/block/bootdevice/by-name/persist                              flags=display="Persist";flashimg=1;backup=1
+# Persistent Firmware & Properties (Anti-EDL: read-only / backup-only, never flashimg/wipe)
+/persist               ext4    /dev/block/bootdevice/by-name/persist                              flags=display="Persist";fsflags="ro"
+/persist_image         emmc    /dev/block/bootdevice/by-name/persist                              flags=display="Persist";backup=1
 
-# Modem/Firmware partitions
-/modem                 vfat    /dev/block/bootdevice/by-name/modem                                flags=display="Modem";slotselect;fsflags="ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 wait"
+# Modem/Firmware partitions (Anti-EDL: read-only / backup-only, never flashimg/wipe)
+/modem                 vfat    /dev/block/bootdevice/by-name/modem                                flags=display="Modem";slotselect;fsflags="ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0"
 /modem_image           emmc    /dev/block/bootdevice/by-name/modem                                flags=display="Modem";slotselect;backup=1
 
-/dsp                   vfat    /dev/block/bootdevice/by-name/dsp                                  flags=display="DSP";slotselect
+/dsp                   vfat    /dev/block/bootdevice/by-name/dsp                                  flags=display="DSP";slotselect;fsflags="ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0"
 /dsp_image             emmc    /dev/block/bootdevice/by-name/dsp                                  flags=display="DSP";slotselect;backup=1;subpartitionof=/modem_image
 
-/bluetooth             vfat    /dev/block/bootdevice/by-name/bluetooth                            flags=display="Bluetooth";slotselect;fsflags="ro,shortname=lower,uid=1002,gid=3002,dmask=227,fmask=337,context=u:object_r:bt_firmware_file:s0 wait"
+/bluetooth             vfat    /dev/block/bootdevice/by-name/bluetooth                            flags=display="Bluetooth";slotselect;fsflags="ro,shortname=lower,uid=1002,gid=3002,dmask=227,fmask=337,context=u:object_r:bt_firmware_file:s0"
 /bluetooth_image       emmc    /dev/block/bootdevice/by-name/bluetooth                            flags=display="Bluetooth";slotselect;backup=1;subpartitionof=/modem_image
 
 # EFS partitions

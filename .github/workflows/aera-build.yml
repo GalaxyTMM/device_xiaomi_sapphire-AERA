@@ -28,21 +28,34 @@ jobs:
         run: |
           echo "=== Disk before cleanup ==="
           df -h
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/share/chromium \
+            /usr/local/share/powershell \
+            /usr/lib/google-cloud-sdk \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            /usr/local/aws-cli \
+            /usr/local/julia* \
+            /opt/microsoft \
+            /opt/google \
+            /opt/az
           sudo docker image prune --all --force || true
           sudo swapoff -a || true
           echo "=== Disk after cleanup ==="
           df -h
 
-      - name: Set up 12GB swap
+      - name: Set up 16GB swap
         uses: pierotofy/set-swap-space@master
         with:
-          swap-size-gb: 12
+          swap-size-gb: 16
+
+      - name: Tune swappiness
+        run: sudo sysctl -w vm.swappiness=10 || true
 
       - name: Install build dependencies
         run: |
@@ -50,7 +63,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
-            libelf-dev liblz4-tool libncurses6 libsdl1.2-dev libssl-dev \
+            libelf-dev liblz4-tool lz4 cpio libncurses6 libsdl1.2-dev libssl-dev \
             libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
             xsltproc zip zlib1g-dev python3 python-is-python3 aria2 jq unzip
           git config --global user.name "GalaxyTMM"
@@ -92,17 +105,171 @@ jobs:
           set +u
           source build/envsetup.sh
           lunch "twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}"
+          # Log periodic RAM/swap/disk stats so OOM or disk issues are visible immediately
+          (
+            while sleep 120; do
+              echo "=== [monitor $(date -u +%H:%M:%S)] ==="
+              free -h | head -n 3
+              df -h / | tail -n 1
+            done
+          ) &
+          MON_PID=$!
+          trap 'kill $MON_PID 2>/dev/null || true' EXIT
+          echo "=== Build resources before mka ==="
+          free -h
+          df -h /
+          nproc
           mka adbd recoveryimage -j"$(nproc)"
+          kill "$MON_PID" 2>/dev/null || true
           echo "=== Output directory ==="
           ls -lh out/target/product/sapphire/
 
       - name: Collect artifacts
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out_artifacts"
-          cp ~/aera/out/target/product/sapphire/recovery.img "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
-          cp ~/aera/out/target/product/sapphire/AERA-*.img "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
-          cp ~/aera/out/target/product/sapphire/AERA-*.zip "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+          test -s ~/aera/out/target/product/sapphire/recovery.img
+          cp -f ~/aera/out/target/product/sapphire/recovery.img "$GITHUB_WORKSPACE/out_artifacts/"
+          cp -f ~/aera/out/target/product/sapphire/AERA-*.img "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+          cp -f ~/aera/out/target/product/sapphire/AERA-*.zip "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
           ls -lh "$GITHUB_WORKSPACE/out_artifacts/"
+
+      - name: Verify Image Integrity & Anti-EDL Safety
+        run: |
+          python3 - << 'PY'
+          import os, re, struct, subprocess, sys, tempfile
+
+          IMG = os.path.join(os.environ["GITHUB_WORKSPACE"], "out_artifacts", "recovery.img")
+          MAX_RECOVERY_SIZE = 104857600  # 100 MiB (0x6400000) real sapphire recovery partition
+
+          def fail(msg):
+              print(f"ERROR [Anti-EDL Gate]: {msg}", file=sys.stderr)
+              sys.exit(1)
+
+          if not os.path.isfile(IMG):
+              fail(f"Missing target image: {IMG}")
+
+          size = os.path.getsize(IMG)
+          print(f"Image: {IMG} ({size} bytes / {size / 1048576:.2f} MiB)")
+          if size < 1024 * 1024:
+              fail(f"Image unexpectedly small: {size} bytes")
+          if size > MAX_RECOVERY_SIZE:
+              fail(f"Image exceeds sapphire recovery partition limit ({size} > {MAX_RECOVERY_SIZE} bytes)")
+
+          with open(IMG, "rb") as f:
+              hdr = f.read(4096)
+
+          magic = hdr[:8]
+          if magic != b"ANDROID!":
+              fail(f"Invalid boot image magic: {magic!r} (expected b'ANDROID!')")
+
+          # Android boot image header v3/v4 layout:
+          # magic[8], kernel_size(I), ramdisk_size(I), os_version(I), header_size(I), reserved[4](16), header_version(I)
+          kernel_size, ramdisk_size, os_version, header_size = struct.unpack_from("<IIII", hdr, 8)
+          header_version = struct.unpack_from("<I", hdr, 40)[0]
+          print(f"Header: magic={magic.decode()} version={header_version} header_size={header_size} kernel_size={kernel_size} ramdisk_size={ramdisk_size}")
+          if header_version != 4:
+              fail(f"Unexpected header_version={header_version} (expected 4 for sapphire)")
+          if ramdisk_size == 0:
+              fail("ramdisk_size is 0!")
+
+          def align_up(n, p=4096):
+              return ((n + p - 1) // p) * p
+
+          ramdisk_off = 4096 + align_up(kernel_size)
+          with open(IMG, "rb") as f:
+              f.seek(ramdisk_off)
+              ramdisk = f.read(ramdisk_size)
+
+          if len(ramdisk) != ramdisk_size:
+              fail(f"Truncated ramdisk: got {len(ramdisk)}, expected {ramdisk_size}")
+
+          with tempfile.TemporaryDirectory() as tmp:
+              rd_path = os.path.join(tmp, "ramdisk.raw")
+              cpio_path = os.path.join(tmp, "ramdisk.cpio")
+              extract_dir = os.path.join(tmp, "root")
+              os.makedirs(extract_dir)
+              with open(rd_path, "wb") as rf:
+                  rf.write(ramdisk)
+
+              # Decompress LZ4 (or gzip fallback)
+              if ramdisk[:4] in (b"\x04\x22\x4d\x18", b"\x02\x21\x4c\x18"):
+                  print("Ramdisk compression: LZ4")
+                  res = subprocess.run(["lz4", "-d", "-f", rd_path, cpio_path], capture_output=True, text=True)
+                  if res.returncode != 0:
+                      fail(f"lz4 decompress failed: {res.stderr}")
+              elif ramdisk[:2] == b"\x1f\x8b":
+                  print("Ramdisk compression: GZIP")
+                  with open(cpio_path, "wb") as cf:
+                      res = subprocess.run(["gzip", "-dc", rd_path], stdout=cf, stderr=subprocess.PIPE)
+                      if res.returncode != 0:
+                          fail(f"gzip decompress failed: {res.stderr.decode(errors='replace')}")
+              else:
+                  fail(f"Unknown ramdisk compression magic: {ramdisk[:4].hex()}")
+
+              # Extract cpio (skipping device nodes/errors if non-root)
+              with open(cpio_path, "rb") as cf:
+                  res = subprocess.run(["cpio", "-idmu", "--no-absolute-filenames"],
+                                       stdin=cf, cwd=extract_dir,
+                                       capture_output=True, text=True)
+              if res.returncode != 0:
+                  print(f"cpio stderr (continuing if entries extracted): {res.stderr[:500]}")
+
+              # Check fstab & twrp.flags for dangerous flags on critical partitions
+              forbidden_parts = re.compile(
+                  r"(?<![a-z0-9_])(xbl|xbl_a|xbl_b|xbl_config|xbl_config_a|xbl_config_b|"
+                  r"abl|abl_a|abl_b|tz|aop|hyp|devcfg|uefisecapp|keymaster|qupfw|imagefv|"
+                  r"rpm|efisp|cdt|ddr|fsc|fsg|modemst1|modemst2|gpt|persist|modem|dsp|bluetooth)"
+                  r"(?:_[ab])?(?![a-z0-9_])",
+                  re.I,
+              )
+              dangerous_flags = re.compile(r"\b(flashimg\s*=\s*1|wipeingui|canbewiped|wipeduringfactoryreset)\b", re.I)
+
+              checked_any = False
+              for rel in ("system/etc/twrp.flags", "system/etc/recovery.fstab", "etc/twrp.flags", "etc/recovery.fstab"):
+                  p = os.path.join(extract_dir, rel)
+                  if not os.path.isfile(p):
+                      continue
+                  checked_any = True
+                  print(f"Checking {rel}...")
+                  for lineno, line in enumerate(open(p, errors="replace"), 1):
+                      s = line.strip()
+                      if not s or s.startswith("#"):
+                          continue
+                      if forbidden_parts.search(s) and dangerous_flags.search(s):
+                          fail(f"Forbidden dangerous flag in {rel}:{lineno}: {s}")
+
+              if not checked_any:
+                  fail("No twrp.flags or recovery.fstab found in extracted ramdisk!")
+
+              # Check init.recovery.qcom.rc for raw dd / boot LUN / GPT ops
+              init_rc = os.path.join(extract_dir, "init.recovery.qcom.rc")
+              if not os.path.isfile(init_rc):
+                  fail("Missing init.recovery.qcom.rc in ramdisk!")
+              rc_txt = open(init_rc, errors="replace").read()
+              for pat in (r"\bdd\b[^\n]*(?:xbl|abl|gpt|sd[a-f]|by-name)", r"\bsgdisk\b", r"set_boot_lun", r"efisp"):
+                  if re.search(pat, rc_txt, re.I):
+                      fail(f"Forbidden low-level operation in init.recovery.qcom.rc matching {pat!r}")
+
+              # Verify critical scripts/binaries are executable in ramdisk
+              exec_targets = [
+                  "system/bin/unified-script.sh",
+                  "system/bin/pre_rom_flash.sh",
+                  "vendor/bin/qseecomd",
+                  "vendor/bin/hw/android.hardware.security.keymint-service-qti",
+                  "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
+              ]
+              for rel in exec_targets:
+                  p = os.path.join(extract_dir, rel)
+                  if os.path.exists(p):
+                      mode = os.stat(p).st_mode
+                      if not (mode & 0o111):
+                          fail(f"File is NOT executable in ramdisk: {rel} (mode={oct(mode)})")
+                      print(f"  OK executable: {rel} ({oct(mode & 0o777)})")
+                  else:
+                      print(f"  WARN not present in ramdisk: {rel}")
+
+          print("PASS [Anti-EDL Gate]: All integrity, size, header, fstab, init.rc, and permission checks passed!")
+          PY
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -121,6 +288,7 @@ jobs:
             Automated AERA Recovery 16.0 build for Xiaomi Redmi Note 13 4G (`sapphire` / `sapphiren`).
             - Manifest: `AERA-Recovery/android_manifest` (`${{ github.event.inputs.MANIFEST_BRANCH }}`)
             - Target: `twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}`
-            - Flash: `fastboot flash recovery_ab recovery.img` (or `fastboot flash recovery recovery.img`)
+            - Anti-EDL Gate: PASSED (size <= 100 MiB, header v4 valid, critical partitions isolated, no dangerous scripts)
+            - Safe test first: `fastboot boot recovery.img` (if supported by bootloader) or `fastboot flash recovery_a recovery.img` (keeping slot B untouched)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

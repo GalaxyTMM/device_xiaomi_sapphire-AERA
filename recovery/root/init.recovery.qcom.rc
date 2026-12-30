@@ -5,23 +5,27 @@ service unified-script /system/bin/unified-script.sh
     oneshot
     seclabel u:r:recovery:s0
 
-# Set SELinux to Permissive
+# Set SELinux to Permissive and disable Qualcomm EDL/download mode on panic
 on early-init
     write /sys/fs/selinux/enforce 0
     write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
+    write /sys/kernel/dload/emmc_dload 0
+    write /sys/kernel/dload/dload_mode mini
+    write /sys/module/msm_poweroff/parameters/download_mode 0
+    write /proc/sys/kernel/panic_on_oops 0
+    write /proc/sys/kernel/panic 5
 
 on early-fs
     write /proc/sys/walt/sched_lib_name "recovery,magiskboot,Updater,updater,update_engine_sideload"
     write /proc/sys/walt/sched_lib_mask_force 255
 
 on init
-    start boot-hal-1-2
+    # Patch OS/security patch properties from the installed ROM before keymint/gatekeeper start
+    setprop prepdecrypt.setpatch true
 
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
-
-on fs
     chmod 0660 /dev/qseecom
     chown system drmrpc /dev/qseecom
     chmod 0664 /dev/ion
@@ -31,21 +35,28 @@ on fs
 on boot
     start unified-script
     setprop sys.usb.config adb
-
-# Haptic feedback
-on boot
     write /sys/class/leds/vibrator/trigger transient
     start vibratorfeature-hal-service
 
+# Start crypto services strictly after prepdecrypt has applied real ROM props
+on property:crypto.ready=1
+    start vendor.qseecomd
+
+on property:vendor.sys.listeners.registered=true
+    start vendor.keymint-qti
+    start gatekeeper-1-0
+
+on property:twrp.all.users.decrypted=true
+    stop vendor.keymint-qti
+    stop gatekeeper-1-0
+    stop vendor.qseecomd
+
 on property:twrp.modules.loaded=true
     mkdir /firmware
-    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro
+    wait /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} 5
+    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0
     wait /sys/kernel/boot_adsp/boot
     write /sys/kernel/boot_adsp/boot 1
     wait /sys/class/power_supply/battery
     start health-hal-2-1
-
-# Symlink Flashlight
-on property:twrp.modules.loaded=true
     symlink /sys/class/leds/led:torch/brightness /system/etc/flashlight/brightness
-#

@@ -84,7 +84,6 @@ fpc1020_platform_tee.ko
 goodix_fp.ko
 rtc-pm8xxx.ko
 i2c-msm-geni.ko
-qcom-dload-mode.ko
 qcom-pon.ko
 reboot-mode.ko
 qpnp-smb5-main.ko

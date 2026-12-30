@@ -16,20 +16,14 @@ BUILD_BROKEN_MISSING_REQUIRED_MODULES := true
 BUILD_BROKEN_NINJA_USES_ENV_VARS += RTIC_MPGEN
 BUILD_BROKEN_PLUGIN_VALIDATION := soong-libaosprecovery_defaults soong-libguitwrp_defaults soong-libminuitwrp_defaults soong-vold_defaults
 
-# Architecture
+# Architecture (64-bit only — matches twrp_sapphire.mk core_64_bit_only.mk and all prebuilt ELFs;
+# avoids doubling Soong analysis memory on 16GB CI runners)
 TARGET_ARCH                := arm64
 TARGET_ARCH_VARIANT        := armv8-a
 TARGET_CPU_ABI             := arm64-v8a
 TARGET_CPU_ABI2            :=
 TARGET_CPU_VARIANT         := cortex-a73
 TARGET_CPU_VARIANT_RUNTIME := cortex-a73
-
-TARGET_2ND_ARCH                := arm
-TARGET_2ND_ARCH_VARIANT        := armv8-a
-TARGET_2ND_CPU_ABI             := armeabi-v7a
-TARGET_2ND_CPU_ABI2            := armeabi
-TARGET_2ND_CPU_VARIANT         := cortex-a53
-TARGET_2ND_CPU_VARIANT_RUNTIME := cortex-a53
 
 # Bootloader
 TARGET_NO_BOOTLOADER := true
@@ -166,8 +160,14 @@ AERA_INPUT_BLACKLIST := "uinput-goodix"
 AERA_CUSTOM_CPU_TEMP_PATH := "/sys/class/thermal/thermal_zone7/temp"
 AERA_BRIGHTNESS_PATH      := "/sys/class/backlight/panel0-backlight/brightness"
 
-# Vendor modules required for recovery
-AERA_LOAD_VENDOR_MODULES := "focaltech_ts_i2c.ko goodix_ts_9896.ko adsp_loader_dlkm.ko qti_battery_charger.ko camera.ko"
+# Vendor modules required for recovery (explicit display/touch softdeps; torch via leds-qti-flash instead of camera.ko)
+AERA_LOAD_VENDOR_MODULES := "msm_drm.ko panel_event_notifier.ko xiaomi_touch_game.ko lct_tp.ko nopmi-chg.ko focaltech_ts_i2c.ko goodix_ts_9896.ko adsp_loader_dlkm.ko qti_battery_charger.ko leds-qti-flash.ko"
+
+# Anti-EDL / Fastboot-safe defaults
+AERA_ENABLE_EFISP          := 0
+AERA_HAS_EDL_MODE          := false
+AERA_NO_FASTBOOT_BOOT      := false
+AERA_NO_REBOOT_BOOTLOADER  := false
 
 AERA_BATTERY_SYSFS_WAIT_SECONDS          := 6
 AERA_EXCLUDE_DEFAULT_USB_INIT            := true

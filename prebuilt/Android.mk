@@ -8,6 +8,7 @@ include $(CLEAR_VARS)
     LOCAL_POST_INSTALL_CMD += \
         mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/vendor; \
         cp -rf $(LOCAL_PATH)/$(PRODUCT_DEVICE)/vendor $(TARGET_RECOVERY_ROOT_OUT)/; \
+        chmod 0755 $(TARGET_RECOVERY_ROOT_OUT)/vendor/bin/hw/* 2>/dev/null || true; \
         echo "Calling depmod on miui_prebuilt"; \
         $(DEPMOD) -b $(TARGET_RECOVERY_ROOT_OUT)/vendor 1.1;
 include $(BUILD_PHONY_PACKAGE)

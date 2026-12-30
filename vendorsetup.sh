@@ -31,9 +31,7 @@ if [ "$1" = "$FDEVICE" ] || [ "$AERA_BUILD_DEVICE" = "$FDEVICE" ]; then
     export AERA_BUILD_STATUS="Unofficial"
     export AERA_BUILD_TYPE="Beta"
     export AERA_VANILLA_BUILD=1
-    export AERA_DELETE_AROMAFM=1
-    # Omit bundled Magisk installer ZIP so AERA fits inside sapphire's 100 MiB recovery partition.
-    export AERA_DELETE_MAGISK_ADDON=1
+    export AERA_ENABLE_EFISP=0
     export AERA_USE_UPDATED_MAGISKBOOT=1
     export AERA_USE_TAR_BINARY=1
     export AERA_USE_SED_BINARY=1
