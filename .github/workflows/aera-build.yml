@@ -1,0 +1,126 @@
+name: AERA Recovery Build (sapphire)
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_BRANCH:
+        description: 'AERA manifest branch'
+        required: true
+        default: 'aera-16.0'
+      BUILD_VARIANT:
+        description: 'Lunch build variant'
+        required: true
+        default: 'eng'
+        type: choice
+        options:
+          - eng
+          - userdebug
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Maximize free disk space
+        run: |
+          echo "=== Disk before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/share/chromium
+          sudo docker image prune --all --force || true
+          sudo swapoff -a || true
+          echo "=== Disk after cleanup ==="
+          df -h
+
+      - name: Set up 12GB swap
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git git-lfs gnupg gperf imagemagick lib32readline-dev lib32z1-dev \
+            libelf-dev liblz4-tool libncurses6 libsdl1.2-dev libssl-dev \
+            libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
+            xsltproc zip zlib1g-dev python3 python-is-python3 aria2 jq unzip
+          git config --global user.name "GalaxyTMM"
+          git config --global user.email "GalaxyTMM@users.noreply.github.com"
+          git config --global color.ui false
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync AERA Recovery 16.0 sources (shallow)
+        run: |
+          mkdir -p ~/aera
+          cd ~/aera
+          repo init --depth=1 -u https://github.com/AERA-Recovery/android_manifest.git -b "${{ github.event.inputs.MANIFEST_BRANCH }}"
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)"
+          echo "=== Removing .repo to save disk space ==="
+          rm -rf .repo
+          df -h
+
+      - name: Checkout sapphire AERA device tree
+        uses: actions/checkout@v4
+        with:
+          path: aera_device_tmp
+
+      - name: Move device tree into source tree
+        run: |
+          mkdir -p ~/aera/device/xiaomi
+          rm -rf ~/aera/device/xiaomi/sapphire
+          mv "$GITHUB_WORKSPACE/aera_device_tmp" ~/aera/device/xiaomi/sapphire
+          ls -la ~/aera/device/xiaomi/sapphire
+
+      - name: Build AERA Recovery image
+        run: |
+          cd ~/aera
+          export AERA_BUILD_DEVICE=sapphire
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          set +u
+          source build/envsetup.sh
+          lunch "twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}"
+          mka adbd recoveryimage -j"$(nproc)"
+          echo "=== Output directory ==="
+          ls -lh out/target/product/sapphire/
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out_artifacts"
+          cp ~/aera/out/target/product/sapphire/recovery.img "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+          cp ~/aera/out/target/product/sapphire/AERA-*.img "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+          cp ~/aera/out/target/product/sapphire/AERA-*.zip "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+          ls -lh "$GITHUB_WORKSPACE/out_artifacts/"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AERA-sapphire-${{ github.run_number }}
+          path: out_artifacts/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aera-sapphire-${{ github.run_number }}
+          name: AERA Recovery R1.0 - sapphire (#${{ github.run_number }})
+          files: out_artifacts/*
+          body: |
+            Automated AERA Recovery 16.0 build for Xiaomi Redmi Note 13 4G (`sapphire` / `sapphiren`).
+            - Manifest: `AERA-Recovery/android_manifest` (`${{ github.event.inputs.MANIFEST_BRANCH }}`)
+            - Target: `twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}`
+            - Flash: `fastboot flash recovery_ab recovery.img` (or `fastboot flash recovery recovery.img`)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
