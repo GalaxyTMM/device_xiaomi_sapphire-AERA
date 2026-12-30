@@ -119,7 +119,8 @@ jobs:
           free -h
           df -h /
           nproc
-          mka adbd recoveryimage -j"$(nproc)"
+          # Run with lower CPU/IO priority so the GitHub Actions Runner.Listener heartbeat never starves
+          nice -n 10 ionice -c2 -n7 mka adbd recoveryimage -j"$(nproc)"
           kill "$MON_PID" 2>/dev/null || true
           echo "=== Output directory ==="
           ls -lh out/target/product/sapphire/
