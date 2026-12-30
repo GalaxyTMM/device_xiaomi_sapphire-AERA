@@ -9,11 +9,12 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/base.mk)
 
+# Inherit from AERA/TWRP common configuration (before device.mk so
+# common.mk's PRODUCT_EXTRA_RECOVERY_KEYS := does not overwrite ours)
+$(call inherit-product, vendor/twrp/config/common.mk)
+
 # Inherit from device configuration
 $(call inherit-product, device/xiaomi/sapphire/device.mk)
-
-# Inherit from AERA/TWRP common configuration
-$(call inherit-product, vendor/twrp/config/common.mk)
 
 # Device identifier
 PRODUCT_DEVICE := sapphire
