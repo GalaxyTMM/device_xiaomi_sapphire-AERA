@@ -135,6 +135,9 @@ AERA_INCLUDE_FBE_METADATA_DECRYPT := true
 
 # AERA / Recovery Configuration (evaluated by aera_config.mk & aera_soong_config.mk)
 AERA_THEME                := portrait_hdpi
+AERA_UI_ADAPTIVE_RESOLUTION := true
+AERA_NO_SCREEN_BLANK      := true
+AERA_SCREEN_BLANK_ON_BOOT := true
 AERA_DEFAULT_LANGUAGE     := en
 AERA_EXTRA_LANGUAGES      := true
 AERA_USE_TOOLBOX          := true

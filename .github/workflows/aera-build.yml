@@ -257,6 +257,8 @@ jobs:
               exec_targets = [
                   "system/bin/unified-script.sh",
                   "system/bin/pre_rom_flash.sh",
+                  "system/bin/load-wifi-sapphire.sh",
+                  "system/bin/wpa_supplicant",
                   "vendor/bin/qseecomd",
                   "vendor/bin/hw/android.hardware.security.keymint-service-qti",
                   "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
@@ -329,6 +331,14 @@ jobs:
                       fail(f"Missing .ko files referenced in modules.load.recovery: {missing_ko}")
                   print(f"  OK modules.load.recovery ({len(seen)} unique existing modules)")
 
+              # Verify Wi-Fi runtime assets are included
+              for rel in ("init.recovery.wifi.rc", "vendor/etc/wifi/wpa_supplicant.conf", "system/bin/load-wifi-sapphire.sh"):
+                  if not os.path.isfile(os.path.join(extract_dir, rel)):
+                      fail(f"Missing Wi-Fi asset in ramdisk: {rel}")
+              if not os.path.isfile(os.path.join(extract_dir, "system/bin/wpa_supplicant")):
+                  fail("Missing system/bin/wpa_supplicant (AERA_ENABLE_WLAN=1 did not install it!)")
+              print("  OK Wi-Fi assets present (init.recovery.wifi.rc, wpa_supplicant, wpa_supplicant.conf, load-wifi-sapphire.sh)")
+
               # Verify vibrator compatibility symlink/lib exists and resolves
               vib_lib = os.path.join(extract_dir, "system/lib64/android.hardware.vibrator-V1-ndk_platform.so")
               if not os.path.exists(vib_lib):
@@ -362,6 +372,7 @@ jobs:
                       "system/bin/recovery",
                       "system/bin/adbd",
                       "system/bin/fastbootd",
+                      "system/bin/wpa_supplicant",
                       "vendor/bin/qseecomd",
                       "vendor/bin/hw/android.hardware.security.keymint-service-qti",
                       "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
