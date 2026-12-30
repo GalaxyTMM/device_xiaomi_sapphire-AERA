@@ -45,8 +45,6 @@ if [ "$1" = "$FDEVICE" ] || [ "$AERA_BUILD_DEVICE" = "$FDEVICE" ]; then
     export AERA_USE_PATCHELF_BINARY=1
     export AERA_USE_DMSETUP=1
     export AERA_ALLOW_EARLY_SETTINGS_LOAD=1
-    export AERA_SETTINGS_ROOT_DIRECTORY="/data/recovery"
-    export AERA_MISCELLANEOUS_ROOT_DIRECTORY="/sdcard"
     export TARGET_DEVICE_ALT="sapphire,sapphiren"
     export AERA_TARGET_DEVICES="$TARGET_DEVICE_ALT"
     export AERA_ENABLE_ROOT_MANAGER=0
