@@ -22,7 +22,6 @@ TARGET_OTA_ASSERT_DEVICE := sapphire,sapphiren
 
 # Boot control, Firmware
 PRODUCT_PACKAGES += \
-    android.hardware.boot@1.2-impl-qti.recovery \
     miui_prebuilt
 
 # FastbootD support
@@ -98,8 +97,7 @@ PRODUCT_EXTRA_RECOVERY_KEYS += \
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
-    $(DEVICE_PATH) \
-    vendor/qcom/opensource/commonsys-intf/display
+    $(DEVICE_PATH)
 
 # AERA / Recovery Configuration
 AERA_THEME                := portrait_hdpi
