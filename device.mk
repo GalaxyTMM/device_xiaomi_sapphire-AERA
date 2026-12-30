@@ -53,6 +53,9 @@ PRODUCT_SHIPPING_API_LEVEL  := 31
 BOARD_SHIPPING_API_LEVEL    := 31
 PRODUCT_TARGET_VNDK_VERSION := 33
 
+# Kernel is excluded from recovery.img (lives in boot), so skip VINTF kernel config extraction
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
+
 # Display Size & Density
 TARGET_SCREEN_HEIGHT  := 2400
 TARGET_SCREEN_DENSITY := 390
