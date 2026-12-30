@@ -6,18 +6,16 @@
 #
 
 DEVICE_PATH := device/xiaomi/sapphire
+LOCAL_PATH := $(DEVICE_PATH)
 
-# Configure Virtual A/B
-$(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/launch_with_vendor_ramdisk.mk)
+# Configure Virtual A/B (Android 16 compatible)
+$(call inherit-product-if-exists, $(SRC_TARGET_DIR)/product/virtual_ab_ota/compression.mk)
 
 # Enable updating of APEXes
-$(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
-
-# Enable developer GSI keys
-$(call inherit-product, $(SRC_TARGET_DIR)/product/gsi_keys.mk)
+$(call inherit-product-if-exists, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 
 # Configure emulated_storage.mk
-$(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
+$(call inherit-product-if-exists, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
 # OTA Assert
 TARGET_OTA_ASSERT_DEVICE := sapphire,sapphiren
@@ -31,6 +29,12 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.fastboot@1.1-impl-mock \
     fastbootd
+
+# Partition tools
+PRODUCT_PACKAGES += \
+    lpflash \
+    lpmake \
+    lpunpack
 
 # Update engine
 PRODUCT_PACKAGES += \
@@ -47,6 +51,7 @@ PRODUCT_PACKAGES += \
 
 # API
 PRODUCT_SHIPPING_API_LEVEL  := 31
+BOARD_SHIPPING_API_LEVEL    := 31
 PRODUCT_TARGET_VNDK_VERSION := 33
 
 # Display Size & Density
@@ -143,3 +148,6 @@ PLATFORM_VERSION_LAST_STABLE      := $(PLATFORM_VERSION)
 PLATFORM_SECURITY_PATCH := 2127-12-31
 VENDOR_SECURITY_PATCH   := $(PLATFORM_SECURITY_PATCH)
 BOOT_SECURITY_PATCH     := $(PLATFORM_SECURITY_PATCH)
+
+# AERA-specific settings
+$(call inherit-product, $(LOCAL_PATH)/aera_sapphire.mk)
