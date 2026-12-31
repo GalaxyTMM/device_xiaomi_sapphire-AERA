@@ -1,15 +1,34 @@
 on boot
     setprop wifi.driver.ready false
 
-# NOTE: On SM6225 (sapphire), booting 6080000.remoteproc-mss (Wi-Fi/modem) in recovery
-# without proprietary rmt_storage/pd-mapper/tftp_server/cnss-daemon causes an SSR/watchdog
-# reboot after ~10-20s, and running rmt_storage risks EFS (modemst1/modemst2/fsg).
-# Do NOT auto-start aera-load-wifi on boot. Only run safe read-only helper on explicit request.
+# On-demand WLAN bring-up matching AERA's garnet/peridot architecture:
+# Nothing runs on boot (boot stays crash-free). When the user taps Wi-Fi ON,
+# sys.aera.wlan.up=1 starts aera-load-wifi, which mounts modem RO, exposes
+# /vendor/firmware_mnt (bind,ro), starts read-only aera-pd-mapper (NO rmt_storage,
+# NO EFS writes, NO manual remoteproc2 start), loads ROM WLAN modules, and
+# requests icnss2 wpss_boot=1.
+on property:sys.aera.wlan.up=1 && property:wifi.driver.ready=false
+    setprop sys.aera.wlan.up 0
+    start aera-load-wifi
+
 on property:sys.aera.wlan.up=1 && property:wifi.driver.ready=true
     setprop sys.aera.wlan.up 0
     mkdir /tmp/recovery 0777 root root
     mkdir /tmp/recovery/sockets 0777 root root
     start wpa_supplicant
+
+on property:wifi.driver.ready=true
+    mkdir /tmp/recovery 0777 root root
+    mkdir /tmp/recovery/sockets 0777 root root
+    start wpa_supplicant
+
+service aera-pd-mapper /system/bin/aera-pd-mapper
+    disabled
+    user root
+    group root system
+    seclabel u:r:recovery:s0
+    setenv LD_LIBRARY_PATH /system/lib64/aera-pdmapper:/system/lib64
+    stdio_to_kmsg
 
 service aera-load-wifi /system/bin/load-wifi-sapphire.sh
     disabled

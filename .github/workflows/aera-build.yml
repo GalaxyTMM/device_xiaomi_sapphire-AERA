@@ -376,6 +376,7 @@ jobs:
                   "system/bin/unified-script.sh",
                   "system/bin/pre_rom_flash.sh",
                   "system/bin/load-wifi-sapphire.sh",
+                  "system/bin/aera-pd-mapper",
                   "system/bin/wpa_supplicant",
                   "vendor/bin/qseecomd",
                   "vendor/bin/hw/android.hardware.security.keymint-service-qti",
@@ -493,7 +494,7 @@ jobs:
 
               # Check DT_NEEDED for critical binaries if readelf is available
               if subprocess.run(["which", "readelf"], capture_output=True).returncode == 0:
-                  lib_dirs = [os.path.join(extract_dir, d) for d in ("system/lib64", "system/lib64/bootstrap", "vendor/lib64", "system/lib64/hw", "vendor/lib64/hw")]
+                  lib_dirs = [os.path.join(extract_dir, d) for d in ("system/lib64", "system/lib64/bootstrap", "system/lib64/aera-pdmapper", "vendor/lib64", "system/lib64/hw", "vendor/lib64/hw")]
                   provided = set()
                   for ld in lib_dirs:
                       if os.path.isdir(ld):
@@ -505,6 +506,7 @@ jobs:
                       "system/bin/recovery",
                       "system/bin/adbd",
                       "system/bin/fastbootd",
+                      "system/bin/aera-pd-mapper",
                       "system/bin/wpa_supplicant",
                       "vendor/bin/qseecomd",
                       "vendor/bin/hw/android.hardware.security.keymint-service-qti",

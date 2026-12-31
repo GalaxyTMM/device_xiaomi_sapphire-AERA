@@ -63,5 +63,4 @@ on property:twrp.modules.loaded=true
     mkdir /firmware
     wait /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} 5
     mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro
-    symlink /firmware /vendor/firmware_mnt
     start health-hal-2-1
