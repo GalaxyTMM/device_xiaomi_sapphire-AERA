@@ -62,10 +62,6 @@ on property:twrp.modules.loaded=true
     chmod 0664 /sys/class/leds/flashlight-back/brightness
     mkdir /firmware
     wait /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} 5
-    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0
+    mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro
     symlink /firmware /vendor/firmware_mnt
-    write /sys/module/firmware_class/parameters/path /firmware/image
-    wait /sys/kernel/boot_adsp/boot 5
-    write /sys/kernel/boot_adsp/boot 1
-    wait /sys/class/power_supply/battery 5
     start health-hal-2-1
