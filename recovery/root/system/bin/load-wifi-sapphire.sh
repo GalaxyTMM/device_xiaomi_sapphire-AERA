@@ -1,16 +1,19 @@
 #!/system/bin/sh
 # On-demand, read-only, Anti-EDL-safe Wi-Fi bring-up for sapphire/sapphiren (SM6225).
-# Follows AERA's garnet/peridot pattern:
+# Runs ONLY when user turns Wi-Fi ON (nothing runs at boot).
 #   1) Mount active-slot modem RO on /firmware and bind-mount RO on /vendor/firmware_mnt
-#   2) Start read-only aera-pd-mapper (zero rmt_storage, zero EFS writes)
+#   2) Start read-only aera-pd-mapper (NO rmt_storage, NO EFS writes)
 #   3) Load matching WLAN modules from ROM /vendor_dlkm or /vendor
-#   4) Trigger icnss2 wpss_boot=1 (NO manual remoteproc2/mss start)
+#   4) Trigger icnss2 wpss_boot=1, and ONLY with aera-pd-mapper verified running,
+#      start 6080000.remoteproc-mss if still offline (never touches ADSP).
 
 PATH=/system/bin:/sbin
 export PATH
 LOG="/tmp/recovery.log"
+WLOG="/data/recovery/AERA/logs/wifi-test.log"
 log() {
     echo "I:aera-wifi: $*" >> "$LOG"
+    [ -d /data/recovery/AERA/logs ] && echo "$(cat /proc/uptime 2>/dev/null | cut -d' ' -f1) $*" >> "$WLOG"
 }
 
 if [ -d /sys/class/net/wlan0 ]; then
@@ -59,7 +62,7 @@ if [ -f /vendor/etc/wifi/WCNSS_qcom_cfg.ini ] && [ ! -e /vendor/firmware/wlan/qc
     ln -sf /vendor/etc/wifi/WCNSS_qcom_cfg.ini /vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini 2>/dev/null || true
 fi
 
-# 3) Start read-only aera-pd-mapper before wpss_boot
+# 3) Start read-only aera-pd-mapper BEFORE loading/booting WLAN
 if [ "$(getprop init.svc.aera-pd-mapper)" != "running" ]; then
     setprop ctl.start aera-pd-mapper 2>/dev/null || log "ERROR: ctl.start aera-pd-mapper failed"
     w=0
@@ -70,7 +73,8 @@ if [ "$(getprop init.svc.aera-pd-mapper)" != "running" ]; then
     done
 fi
 sleep 0.3
-log "aera-pd-mapper state=$(getprop init.svc.aera-pd-mapper) pid=$(getprop init.svc_debug_pid.aera-pd-mapper)"
+PD_STATE="$(getprop init.svc.aera-pd-mapper)"
+log "aera-pd-mapper state=$PD_STATE pid=$(getprop init.svc_debug_pid.aera-pd-mapper)"
 
 # 4) Mount vendor_dlkm read-only temporarily to load kernel-matching WLAN modules
 MOUNTED_VDLKM=0
@@ -133,7 +137,7 @@ load_from_dir "/vendor/lib/modules/${KVER}"
 load_from_dir /vendor/lib/modules
 load_from_dir /vendor/lib/modules/1.1
 
-# 5) Request icnss2 wpss_boot ONLY (no manual remoteproc2/mss start)
+# 5) Request icnss2 wpss_boot=1
 ICNSS="/sys/devices/platform/soc/c800000.qcom,icnss"
 if [ -d "$ICNSS" ]; then
     [ -w "$ICNSS/wlan_en_delay" ] && echo 1000 > "$ICNSS/wlan_en_delay" 2>/dev/null || true
@@ -141,18 +145,38 @@ if [ -d "$ICNSS" ]; then
         : > /tmp/aera_wpss_requested
         echo 1 > "$ICNSS/wpss_boot" 2>/dev/null && log "triggered $ICNSS/wpss_boot" || log "wpss_boot write failed"
     fi
-else
-    for node in /sys/bus/platform/drivers/icnss2/*/wpss_boot; do
-        if [ -e "$node" ] && [ ! -e /tmp/aera_wpss_requested ]; then
-            : > /tmp/aera_wpss_requested
-            echo 1 > "$node" 2>/dev/null && log "triggered $node"
-        fi
-    done
 fi
 
-# 6) Wait up to 18s for wlan0
+sleep 2
+
+# 6) If wlan0 still absent AND pd-mapper is verified running, start MSS remoteproc2 once
+if [ ! -d /sys/class/net/wlan0 ] && [ "$PD_STATE" = "running" ] && [ ! -e /tmp/aera_mss_requested ]; then
+    for rp in /sys/class/remoteproc/remoteproc*; do
+        [ -d "$rp" ] || continue
+        rname="$(cat "$rp/name" 2>/dev/null)"
+        rstate="$(cat "$rp/state" 2>/dev/null)"
+        case "$rname" in
+            *mss*)
+                log "remoteproc $rp ($rname) state=$rstate"
+                if [ "$rstate" = "offline" ]; then
+                    : > /tmp/aera_mss_requested
+                    sync 2>/dev/null || true
+                    if echo start > "$rp/state" 2>/dev/null; then
+                        log "started $rname with pd-mapper running"
+                    else
+                        log "ERROR: failed to start $rname"
+                    fi
+                fi
+                ;;
+        esac
+    done
+    # Re-nudge wpss_boot after MSS starts
+    [ -w "$ICNSS/wpss_boot" ] && echo 1 > "$ICNSS/wpss_boot" 2>/dev/null && log "re-triggered wpss_boot"
+fi
+
+# 7) Wait up to 16s for wlan0
 i=0
-while [ "$i" -lt 18 ]; do
+while [ "$i" -lt 16 ]; do
     if [ -d /sys/class/net/wlan0 ]; then
         /system/bin/ifconfig wlan0 up 2>/dev/null || true
         setprop wifi.driver.ready true
@@ -164,10 +188,10 @@ while [ "$i" -lt 18 ]; do
 done
 
 if [ ! -d /sys/class/net/wlan0 ]; then
-    log "wlan0 did not appear after 18s (pd-mapper=$(getprop init.svc.aera-pd-mapper), jsn=$JSN_COUNT)"
+    log "wlan0 did not appear after 16s (pd-mapper=$(getprop init.svc.aera-pd-mapper), jsn=$JSN_COUNT)"
     log "diag remoteproc: $(for rp in /sys/class/remoteproc/remoteproc*; do [ -d "$rp" ] && echo -n "$(cat "$rp/name" 2>/dev/null)=$(cat "$rp/state" 2>/dev/null) "; done)"
     if command -v dmesg >/dev/null 2>&1; then
-        dmesg | grep -iE 'pd-mapper|pd_mapper|wlan|icnss|cnss|wpss|qca_cld|bdwlan|modem\.mdt|qrtr|servreg' | tail -n 35 | while IFS= read -r line; do
+        dmesg | grep -iE 'pd-mapper|pd_mapper|wlan|icnss|cnss|wpss|qca_cld|bdwlan|modem\.mdt|qrtr|servreg|remoteproc2' | tail -n 35 | while IFS= read -r line; do
             log "dmesg: $line"
         done
     fi
