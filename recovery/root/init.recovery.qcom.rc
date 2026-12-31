@@ -62,4 +62,8 @@ on property:twrp.modules.loaded=true
     write /sys/kernel/boot_adsp/boot 1
     wait /sys/class/power_supply/battery
     start health-hal-2-1
-    symlink /sys/class/leds/led:torch/brightness /system/etc/flashlight/brightness
+    rm /system/etc/flashlight/brightness
+    rm /system/etc/flashlight/max_brightness
+    symlink /sys/class/leds/flashlight-back/brightness /system/etc/flashlight/brightness
+    symlink /sys/class/leds/flashlight-back/max_brightness /system/etc/flashlight/max_brightness
+    chmod 0660 /sys/class/leds/flashlight-back/brightness
