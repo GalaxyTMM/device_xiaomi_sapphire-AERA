@@ -178,6 +178,56 @@ jobs:
                   print(f"  WARN: pattern not found in {uic_path}, skipping clamp.")
           else:
               print(f"  WARN: {uic_path} not found, skipping clamp.")
+
+          # 3) Bundle OrangeFox-style InterDisplay-Regular.ttf as the unified default UI font
+          #    (covers both Latin and Cyrillic cleanly; LVGL symbols & other scripts remain chained).
+          import io, urllib.request, zipfile
+          font_dir = os.path.join(root, "bootable/recovery/aeraui/localization/fonts/assets")
+          font_dst = os.path.join(font_dir, "InterDisplay-Regular.ttf")
+          if os.path.isdir(font_dir):
+              url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+              print(f"Downloading InterDisplay-Regular.ttf from {url}...")
+              zdata = urllib.request.urlopen(url, timeout=60).read()
+              with zipfile.ZipFile(io.BytesIO(zdata)) as zf:
+                  raw = zf.read("extras/ttf/InterDisplay-Regular.ttf")
+              open(font_dst, "wb").write(raw)
+              os.chmod(font_dst, 0o644)
+              print(f"  Installed {font_dst} ({len(raw)} bytes)")
+          else:
+              print(f"ERROR: font asset directory missing: {font_dir}", file=sys.stderr)
+              sys.exit(1)
+
+          fb_path = os.path.join(root, "bootable/recovery/aeraui/localization/fonts/aera_fallback.cpp")
+          if os.path.isfile(fb_path):
+              fb = open(fb_path, "r", encoding="utf-8").read()
+              old_roboto = 'AERA_COMMON_FONT_ROOT "/Roboto-Regular.ttf",'
+              new_inter = 'AERA_COMMON_FONT_ROOT "/InterDisplay-Regular.ttf",'
+              if old_roboto in fb:
+                  fb = fb.replace(old_roboto, new_inter, 1)
+                  print("  Updated kFontPaths[kGeneral] -> InterDisplay-Regular.ttf")
+              elif new_inter not in fb:
+                  print(f"  WARN: Roboto-Regular.ttf entry not found in {fb_path}")
+              old_init = "void InitializeFallbackFonts() {\n  if (initialized) return;\n  initialized = true;"
+              new_init = (
+                  "void InitializeFallbackFonts() {\n"
+                  "  if (initialized) return;\n"
+                  "  initialized = true;\n"
+                  "  if (selected_font_path.empty()) {\n"
+                  "    struct stat inter_st{};\n"
+                  "    if (stat(AERA_COMMON_FONT_ROOT \"/InterDisplay-Regular.ttf\", &inter_st) == 0)\n"
+                  "      selected_font_path = AERA_COMMON_FONT_ROOT \"/InterDisplay-Regular.ttf\";\n"
+                  "  }"
+              )
+              if old_init in fb:
+                  fb = fb.replace(old_init, new_init, 1)
+                  print("  Patched InitializeFallbackFonts() to use InterDisplay-Regular.ttf by default")
+              elif "inter_st" not in fb:
+                  print(f"ERROR: InitializeFallbackFonts pattern not found in {fb_path}", file=sys.stderr)
+                  sys.exit(1)
+              open(fb_path, "w", encoding="utf-8").write(fb)
+          else:
+              print(f"ERROR: {fb_path} not found!", file=sys.stderr)
+              sys.exit(1)
           PY
 
       - name: Build AERA Recovery image
@@ -432,6 +482,12 @@ jobs:
               if not os.path.isfile(os.path.join(extract_dir, "system/bin/wpa_supplicant")):
                   fail("Missing system/bin/wpa_supplicant (AERA_ENABLE_WLAN=1 did not install it!)")
               print("  OK Wi-Fi assets present (init.recovery.wifi.rc, wpa_supplicant, wpa_supplicant.conf, WCNSS_qcom_cfg.ini, load-wifi-sapphire.sh)")
+
+              # Verify bundled default InterDisplay font is present in ramdisk
+              inter_font = os.path.join(extract_dir, "twres/fonts/InterDisplay-Regular.ttf")
+              if not os.path.isfile(inter_font) or os.path.getsize(inter_font) < 100000:
+                  fail("Missing or truncated twres/fonts/InterDisplay-Regular.ttf in ramdisk!")
+              print(f"  OK default font present: twres/fonts/InterDisplay-Regular.ttf ({os.path.getsize(inter_font)} bytes)")
 
               # Verify vibrator compatibility symlink/lib exists and resolves
               vib_lib = os.path.join(extract_dir, "system/lib64/android.hardware.vibrator-V1-ndk_platform.so")
