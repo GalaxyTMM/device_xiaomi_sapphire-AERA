@@ -96,6 +96,88 @@ jobs:
           mv "$GITHUB_WORKSPACE/aera_device_tmp" ~/aera/device/xiaomi/sapphire
           ls -la ~/aera/device/xiaomi/sapphire
 
+      - name: Apply sapphire CI patches (mkbootfs sbin + UI slider)
+        run: |
+          python3 - << 'PY'
+          import os, re, sys
+
+          root = os.path.expanduser("~/aera")
+
+          # 1) Preserve execute bits on sbin/* regular files inside mkbootfs.
+          #    Upstream AERAExtras/sbin/* are 100755 and AERA_A16.sh runs chmod 0755,
+          #    but Android's mkbootfs resets sbin/* to 0644 via fs_config().
+          mkbootfs_candidates = [
+              os.path.join(root, "system/core/cpio/mkbootfs.cpp"),
+              os.path.join(root, "system/core/cpio/mkbootfs.c"),
+          ]
+          mkbootfs_path = next((p for p in mkbootfs_candidates if os.path.isfile(p)), None)
+          if not mkbootfs_path:
+              print("ERROR: mkbootfs source not found under system/core/cpio/", file=sys.stderr)
+              sys.exit(1)
+
+          src = open(mkbootfs_path, "r", encoding="utf-8").read()
+          print(f"Inspecting {mkbootfs_path}...")
+          if "AERA_PRESERVE_SBIN_EXEC" in src:
+              print("  Already patched for sbin exec preservation.")
+          else:
+              # Locate fs_config(...) call inside fix_stat (skip declarations/comments)
+              m = re.search(
+                  r"(?m)^([ \t]*)(?!//)(?!void\b)(fs_config\s*\([^;]+;\s*\n)",
+                  src,
+              )
+              if not m:
+                  print("ERROR: Could not locate fs_config(...) call in mkbootfs!", file=sys.stderr)
+                  sys.exit(1)
+              indent, call_txt = m.group(1), m.group(2)
+              # Capture full first argument (supports both `path` and `path.c_str()`)
+              pm = re.search(r"fs_config\s*\(\s*([^,]+),", call_txt)
+              pexpr = pm.group(1).strip() if pm else "path"
+              # Capture mode variable passed as 6th arg (`&mode, &capabilities)`)
+              mm = re.search(r"&([a-zA-Z_][a-zA-Z0-9_]*)\s*,\s*&[a-zA-Z_][a-zA-Z0-9_]*\s*\)\s*;", call_txt)
+              if not mm:
+                  print(f"ERROR: Unexpected fs_config signature in mkbootfs: {call_txt!r}", file=sys.stderr)
+                  sys.exit(1)
+              mvar = mm.group(1)
+              if "s->st_mode" not in src:
+                  print("ERROR: Unexpected struct stat variable in mkbootfs (s->st_mode not found)!", file=sys.stderr)
+                  sys.exit(1)
+              patch = (
+                  f"{indent}{call_txt}"
+                  f"{indent}/* AERA_PRESERVE_SBIN_EXEC: keep +x for regular executables under sbin/ */\n"
+                  f"{indent}if ((strncmp({pexpr}, \"sbin/\", 5) == 0 || strncmp({pexpr}, \"/sbin/\", 6) == 0) && S_ISREG(s->st_mode) && (s->st_mode & 0111)) {{\n"
+                  f"{indent}    {mvar} |= 0111;\n"
+                  f"{indent}}}\n"
+              )
+              new_src = src[:m.start(0)] + patch + src[m.end(0):]
+              open(mkbootfs_path, "w", encoding="utf-8").write(new_src)
+              print(f"  Patched {mkbootfs_path} (pexpr={pexpr}, mode={mvar})")
+              # Print surrounding lines for build log verification
+              for idx, line in enumerate(new_src.splitlines(), 1):
+                  if "AERA_PRESERVE_SBIN_EXEC" in line:
+                      for j in range(max(1, idx - 3), min(len(new_src.splitlines()) + 1, idx + 6)):
+                          print(f"    {j}: {new_src.splitlines()[j - 1]}")
+                      break
+
+          # 2) Ensure Sheet() confirm slider never overflows sheet inner width on any resolution
+          uic_path = os.path.join(root, "bootable/recovery/aeraui/components/ui_components.hpp")
+          if os.path.isfile(uic_path):
+              u = open(uic_path, "r", encoding="utf-8").read()
+              old = "const int track_width = compact_glass ? 1020 : kConfirmTrackWidth;"
+              new = (
+                  "const int track_width = std::min(compact_glass ? 1020 : kConfirmTrackWidth, "
+                  "sheet_width - (compact_glass ? 96 : 112));"
+              )
+              if old in u:
+                  open(uic_path, "w", encoding="utf-8").write(u.replace(old, new, 1))
+                  print(f"  Patched {uic_path} (clamped confirm slider track_width)")
+              elif new in u:
+                  print(f"  {uic_path} already clamped.")
+              else:
+                  print(f"  WARN: pattern not found in {uic_path}, skipping clamp.")
+          else:
+              print(f"  WARN: {uic_path} not found, skipping clamp.")
+          PY
+
       - name: Build AERA Recovery image
         run: |
           cd ~/aera
@@ -280,8 +362,9 @@ jobs:
                   for fn in sorted(os.listdir(sbin_dir)):
                       fp = os.path.join(sbin_dir, fn)
                       if os.path.isfile(fp) and not os.path.islink(fp):
-                          if not (os.stat(fp).st_mode & 0o111):
-                              non_exec.append(fn)
+                          mode = os.stat(fp).st_mode
+                          if not (mode & 0o111):
+                              non_exec.append(f"{fn}({oct(mode & 0o777)})")
                   if non_exec:
                       fail(f"Non-executable files in sbin/: {non_exec}")
                   print("  OK all regular files in sbin/ are executable")
