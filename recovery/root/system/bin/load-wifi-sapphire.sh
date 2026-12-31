@@ -1,7 +1,8 @@
 #!/system/bin/sh
-# Kernel-version-agnostic, read-only Wi-Fi module bring-up for sapphire/sapphiren (SM6225).
-# Loads matching WLAN modules from the installed ROM's vendor_dlkm/vendor first
-# (works across MIUI 14 / HyperOS 5.15 / custom 6.x kernels), falling back to ramdisk.
+# Kernel-version-agnostic, read-only Wi-Fi bring-up for sapphire/sapphiren (SM6225).
+# Loads matching WLAN & subsystem modules from the installed ROM's vendor_dlkm/vendor
+# first (works across MIUI 14 / HyperOS 5.15 / custom 6.x kernels), then starts
+# MSS/WPSS remoteproc (if offline) and triggers icnss2 wpss_boot/fs_ready.
 
 LOG="/tmp/recovery.log"
 log() {
@@ -15,15 +16,24 @@ if [ -d /sys/class/net/wlan0 ]; then
     exit 0
 fi
 
-# Ensure firmware partition is mounted read-only for WLAN firmware blobs
+# Ensure firmware partition is mounted read-only at /firmware and linked at /vendor/firmware_mnt
 SLOT="$(getprop ro.boot.slot_suffix)"
 if [ ! -d /firmware/image ]; then
     mkdir -p /firmware
     mount -t vfat -o ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0 \
         "/dev/block/bootdevice/by-name/modem${SLOT}" /firmware 2>/dev/null || true
 fi
+if [ ! -e /vendor/firmware_mnt ]; then
+    ln -sf /firmware /vendor/firmware_mnt 2>/dev/null || true
+fi
 
-# Temporarily mount vendor_dlkm read-only if it is not already mounted
+# Ensure WCNSS_qcom_cfg.ini is visible at /vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini
+if [ -f /vendor/etc/wifi/WCNSS_qcom_cfg.ini ] && [ ! -e /vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini ]; then
+    mkdir -p /vendor/firmware/wlan/qca_cld
+    ln -sf /vendor/etc/wifi/WCNSS_qcom_cfg.ini /vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini 2>/dev/null || true
+fi
+
+# Temporarily mount vendor_dlkm read-only if not already mounted
 MOUNTED_VDLKM=0
 VDLKM_DEV="/dev/block/bootdevice/by-name/vendor_dlkm${SLOT}"
 [ -e "$VDLKM_DEV" ] || VDLKM_DEV="/dev/block/bootdevice/by-name/vendor_dlkm"
@@ -36,14 +46,44 @@ if [ ! -d /vendor_dlkm/lib/modules ] && [ -e "$VDLKM_DEV" ]; then
     fi
 fi
 
+# Track module names already loaded so retries remain quiet
+mod_loaded() {
+    local m="${1%.ko}"
+    [ -d "/sys/module/$m" ] && return 0
+    local alt="$(echo "$m" | tr '-' '_')"
+    [ -d "/sys/module/$alt" ] && return 0
+    if [ "$m" = "qca_cld3_wlan" ] && [ -d /sys/module/wlan ]; then
+        return 0
+    fi
+    return 1
+}
+
+try_insmod() {
+    local path="$1"
+    [ -f "$path" ] || return 1
+    local base="${path##*/}"
+    if mod_loaded "$base"; then
+        return 0
+    fi
+    local err
+    err="$(insmod "$path" 2>&1)"
+    if [ $? -eq 0 ]; then
+        log "loaded $path"
+        return 0
+    else
+        log "insmod failed $path: $err"
+        return 1
+    fi
+}
+
 load_from_dir() {
     local dir="$1"
     [ -d "$dir" ] || return 0
-    for mod in rfkill.ko cfg80211.ko cnss_prealloc.ko cnss_utils.ko cnss_nl.ko \
+    for mod in qcom_ramdump.ko qcom_pil_info.ko qcom_aoss.ko qcom_sysmon.ko \
+               mdt_loader.ko qcom_q6v5.ko qcom_q6v5_pas.ko qrtr.ko qrtr_smd.ko \
+               rfkill.ko cfg80211.ko cnss_prealloc.ko cnss_utils.ko cnss_nl.ko \
                wlan_firmware_service.ko icnss2.ko qca_cld3_wlan.ko; do
-        if [ -f "$dir/$mod" ]; then
-            insmod "$dir/$mod" 2>/dev/null && log "loaded $dir/$mod"
-        fi
+        try_insmod "$dir/$mod"
     done
     # Support alternate QCA CLD3 driver filenames used by some custom kernels
     for extra in "$dir"/qca_cld3_*.ko "$dir"/wlan*.ko; do
@@ -51,29 +91,47 @@ load_from_dir() {
         case "$extra" in
             */wlan_firmware_service.ko|*/rmnet_wlan.ko) continue ;;
         esac
-        insmod "$extra" 2>/dev/null && log "loaded $extra"
+        try_insmod "$extra"
     done
 }
 
 # Prefer ROM modules matching the running kernel version
 KVER="$(uname -r)"
+log "starting bring-up (kernel=$KVER, slot=$SLOT)"
 load_from_dir "/vendor_dlkm/lib/modules/${KVER}"
 load_from_dir /vendor_dlkm/lib/modules
 load_from_dir "/vendor/lib/modules/${KVER}"
 load_from_dir /vendor/lib/modules
 load_from_dir /vendor/lib/modules/1.1
 
-# Notify icnss2/cnss2 drivers that firmware filesystem is ready
-for fsnode in /sys/bus/platform/drivers/icnss2/*/fs_ready \
-              /sys/bus/platform/drivers/cnss2/*/fs_ready; do
-    if [ -e "$fsnode" ]; then
-        echo 1 > "$fsnode" 2>/dev/null && log "triggered $fsnode"
+# Start MSS / WPSS remoteproc if offline (read-only firmware load)
+for rp in /sys/class/remoteproc/remoteproc*; do
+    [ -d "$rp" ] || continue
+    rname="$(cat "$rp/name" 2>/dev/null)"
+    rstate="$(cat "$rp/state" 2>/dev/null)"
+    case "$rname" in
+        *mss*|*wpss*)
+            log "remoteproc $rp ($rname) state=$rstate"
+            if [ "$rstate" = "offline" ]; then
+                echo start > "$rp/state" 2>/dev/null && log "started $rname"
+            fi
+            ;;
+    esac
+done
+
+# Trigger SM6225 icnss2 wpss_boot and any fs_ready sysfs node
+for node in /sys/bus/platform/drivers/icnss2/*/wpss_boot \
+            /sys/devices/platform/soc/*.qcom,icnss/wpss_boot \
+            /sys/bus/platform/drivers/icnss2/*/fs_ready \
+            /sys/bus/platform/drivers/cnss2/*/fs_ready; do
+    if [ -e "$node" ]; then
+        echo 1 > "$node" 2>/dev/null && log "triggered $node"
     fi
 done
 
-# Wait up to 20s for wlan0 to appear
+# Wait up to 25s for wlan0 to appear
 i=0
-while [ "$i" -lt 20 ]; do
+while [ "$i" -lt 25 ]; do
     if [ -d /sys/class/net/wlan0 ]; then
         /system/bin/ifconfig wlan0 up 2>/dev/null || true
         setprop wifi.driver.ready true
@@ -85,7 +143,15 @@ while [ "$i" -lt 20 ]; do
 done
 
 if [ ! -d /sys/class/net/wlan0 ]; then
-    log "wlan0 did not appear after 20s (kernel=$(uname -r))"
+    log "wlan0 did not appear after 25s (kernel=$KVER)"
+    log "diag remoteproc: $(for rp in /sys/class/remoteproc/remoteproc*; do [ -d "$rp" ] && echo -n "$(cat "$rp/name" 2>/dev/null)=$(cat "$rp/state" 2>/dev/null) "; done)"
+    log "diag icnss_sysfs: $(ls /sys/bus/platform/drivers/icnss2/ 2>&1 | tr '\n' ' ')"
+    log "diag modules: $(grep -E '^(wlan|qca_cld|icnss|cnss|cfg80211|qcom_q6v5|qcom_ramdump|qrtr)' /proc/modules 2>/dev/null | cut -d' ' -f1 | tr '\n' ' ')"
+    if command -v dmesg >/dev/null 2>&1; then
+        dmesg | grep -iE 'wlan|icnss|cnss|qca_cld|wcnss|cfg80211|remoteproc|q6v5|wpss|bdwlan|mss' | tail -n 40 | while IFS= read -r line; do
+            log "dmesg: $line"
+        done
+    fi
 fi
 
 if [ "$MOUNTED_VDLKM" = "1" ]; then

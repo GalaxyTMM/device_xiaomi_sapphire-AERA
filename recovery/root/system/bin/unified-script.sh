@@ -33,14 +33,14 @@ load_sapphire()
 {
     echo "I:Variant-Script: Loaded sapphire variant" | tee -a $LOG_PATH
     setdevicename "sapphire"
-    setdevicemodel "23129RA5FL"
+    setdevicemodel "Redmi Note 13 4G"
 }
 
 load_sapphiren()
 {
     echo "I:Variant-Script: Loaded sapphiren (NFC) variant" | tee -a $LOG_PATH
     setdevicename "sapphiren"
-    setdevicemodel "23129RAA4G"
+    setdevicemodel "Redmi Note 13 4G NFC"
 }
 
 variant=$(resetprop ro.boot.hwname)

@@ -184,6 +184,7 @@ jobs:
         run: |
           cd ~/aera
           export AERA_BUILD_DEVICE=sapphire
+          export AERA_MAINTAINER_PATCH_VERSION="${{ github.run_number }}"
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
           set +u
@@ -417,12 +418,20 @@ jobs:
                   print(f"  OK modules.load.recovery ({len(seen)} unique existing modules)")
 
               # Verify Wi-Fi runtime assets are included
-              for rel in ("init.recovery.wifi.rc", "vendor/etc/wifi/wpa_supplicant.conf", "system/bin/load-wifi-sapphire.sh"):
+              for rel in (
+                  "init.recovery.wifi.rc",
+                  "vendor/etc/wifi/wpa_supplicant.conf",
+                  "vendor/etc/wifi/WCNSS_qcom_cfg.ini",
+                  "system/bin/load-wifi-sapphire.sh",
+              ):
                   if not os.path.isfile(os.path.join(extract_dir, rel)):
                       fail(f"Missing Wi-Fi asset in ramdisk: {rel}")
+              wcnss_link = os.path.join(extract_dir, "vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
+              if not (os.path.exists(wcnss_link) or os.path.islink(wcnss_link)):
+                  fail("Missing vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
               if not os.path.isfile(os.path.join(extract_dir, "system/bin/wpa_supplicant")):
                   fail("Missing system/bin/wpa_supplicant (AERA_ENABLE_WLAN=1 did not install it!)")
-              print("  OK Wi-Fi assets present (init.recovery.wifi.rc, wpa_supplicant, wpa_supplicant.conf, load-wifi-sapphire.sh)")
+              print("  OK Wi-Fi assets present (init.recovery.wifi.rc, wpa_supplicant, wpa_supplicant.conf, WCNSS_qcom_cfg.ini, load-wifi-sapphire.sh)")
 
               # Verify vibrator compatibility symlink/lib exists and resolves
               vib_lib = os.path.join(extract_dir, "system/lib64/android.hardware.vibrator-V1-ndk_platform.so")
@@ -488,10 +497,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: aera-sapphire-${{ github.run_number }}
-          name: AERA Recovery R1.0 - sapphire (#${{ github.run_number }})
+          name: AERA Recovery R1.0_${{ github.run_number }} - sapphire
           files: out_artifacts/*
           body: |
-            Automated AERA Recovery 16.0 build for Xiaomi Redmi Note 13 4G (`sapphire` / `sapphiren`).
+            Automated AERA Recovery 16.0 build (`R1.0_${{ github.run_number }}`) for Xiaomi Redmi Note 13 4G (`sapphire` / `sapphiren`).
             - Manifest: `AERA-Recovery/android_manifest` (`${{ github.event.inputs.MANIFEST_BRANCH }}`)
             - Target: `twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}`
             - Anti-EDL Gate: PASSED (size <= 100 MiB, header v4 valid, critical partitions isolated, SM6225 UFS/USB verified, modules/DT_NEEDED/perms verified)
