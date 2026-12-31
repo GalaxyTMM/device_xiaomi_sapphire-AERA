@@ -107,6 +107,8 @@ jobs:
           #    Upstream AERAExtras/sbin/* are 100755 and AERA_A16.sh runs chmod 0755,
           #    but Android's mkbootfs resets sbin/* to 0644 via fs_config().
           mkbootfs_candidates = [
+              os.path.join(root, "system/core/mkbootfs/mkbootfs.cpp"),
+              os.path.join(root, "system/core/mkbootfs/mkbootfs.c"),
               os.path.join(root, "system/core/cpio/mkbootfs.cpp"),
               os.path.join(root, "system/core/cpio/mkbootfs.c"),
           ]
