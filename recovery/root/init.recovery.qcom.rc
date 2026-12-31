@@ -39,6 +39,11 @@ on boot
     setprop sys.usb.config adb
     write /sys/class/leds/vibrator/trigger transient
     start vibratorfeature-hal-service
+    chmod 0664 /sys/class/leds/flashlight-back/brightness
+    rm /system/etc/flashlight/brightness
+    rm /system/etc/flashlight/max_brightness
+    symlink /sys/class/leds/flashlight-back/brightness /system/etc/flashlight/brightness
+    symlink /sys/class/leds/flashlight-back/max_brightness /system/etc/flashlight/max_brightness
 
 # Start crypto services strictly after prepdecrypt has applied real ROM props
 on property:crypto.ready=1
@@ -54,16 +59,13 @@ on property:twrp.all.users.decrypted=true
     stop vendor.qseecomd
 
 on property:twrp.modules.loaded=true
+    chmod 0664 /sys/class/leds/flashlight-back/brightness
     mkdir /firmware
     wait /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} 5
     mount vfat /dev/block/bootdevice/by-name/modem${ro.boot.slot_suffix} /firmware ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337,context=u:object_r:firmware_file:s0
     symlink /firmware /vendor/firmware_mnt
-    wait /sys/kernel/boot_adsp/boot
+    write /sys/module/firmware_class/parameters/path /firmware/image
+    wait /sys/kernel/boot_adsp/boot 5
     write /sys/kernel/boot_adsp/boot 1
-    wait /sys/class/power_supply/battery
+    wait /sys/class/power_supply/battery 5
     start health-hal-2-1
-    rm /system/etc/flashlight/brightness
-    rm /system/etc/flashlight/max_brightness
-    symlink /sys/class/leds/flashlight-back/brightness /system/etc/flashlight/brightness
-    symlink /sys/class/leds/flashlight-back/max_brightness /system/etc/flashlight/max_brightness
-    chmod 0660 /sys/class/leds/flashlight-back/brightness

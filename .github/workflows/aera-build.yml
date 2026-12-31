@@ -224,6 +224,28 @@ jobs:
               elif "inter_st" not in fb:
                   print(f"ERROR: InitializeFallbackFonts pattern not found in {fb_path}", file=sys.stderr)
                   sys.exit(1)
+              old_select_clear = (
+                  "  if (id.empty() || path.empty()) {\n"
+                  "    selected_font_id.clear();\n"
+                  "    selected_font_path.clear();\n"
+                  "  } else {"
+              )
+              new_select_clear = (
+                  "  if (id.empty() || path.empty()) {\n"
+                  "    selected_font_id.clear();\n"
+                  "    struct stat inter_sel_st{};\n"
+                  "    if (stat(AERA_COMMON_FONT_ROOT \"/InterDisplay-Regular.ttf\", &inter_sel_st) == 0)\n"
+                  "      selected_font_path = AERA_COMMON_FONT_ROOT \"/InterDisplay-Regular.ttf\";\n"
+                  "    else\n"
+                  "      selected_font_path.clear();\n"
+                  "  } else {"
+              )
+              if old_select_clear in fb:
+                  fb = fb.replace(old_select_clear, new_select_clear, 1)
+                  print("  Patched SelectUiFont() so empty selection keeps InterDisplay-Regular.ttf")
+              elif "inter_sel_st" not in fb:
+                  print(f"ERROR: SelectUiFont clear pattern not found in {fb_path}", file=sys.stderr)
+                  sys.exit(1)
               open(fb_path, "w", encoding="utf-8").write(fb)
           else:
               print(f"ERROR: {fb_path} not found!", file=sys.stderr)
