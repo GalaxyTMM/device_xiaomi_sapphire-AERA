@@ -55,7 +55,7 @@ jobs:
           swap-size-gb: 16
 
       - name: Tune swappiness
-        run: sudo sysctl -w vm.swappiness=10 || true
+        run: sudo sysctl -w vm.swappiness=1 || true
 
       - name: Install build dependencies
         run: |
@@ -237,10 +237,14 @@ jobs:
           free -h
           df -h /
           nproc
-          # Lower CPU/IO priority of this shell (inherited by mka children) so Runner.Listener never starves
-          renice -n 10 -p $$ >/dev/null 2>&1 || true
+          # Lower CPU/IO priority of this shell (inherited by mka children) and reserve 1 vCPU
+          # so GitHub Runner.Listener never starves or drops heartbeat during heavy C++ linking.
+          renice -n 15 -p $$ >/dev/null 2>&1 || true
           ionice -c2 -n7 -p $$ >/dev/null 2>&1 || true
-          mka adbd recoveryimage -j"$(nproc)"
+          BUILD_JOBS="$(nproc)"
+          [ "$BUILD_JOBS" -ge 4 ] && BUILD_JOBS=$((BUILD_JOBS - 1))
+          echo "Using BUILD_JOBS=$BUILD_JOBS (nproc=$(nproc))"
+          mka adbd recoveryimage -j"$BUILD_JOBS"
           kill "$MON_PID" 2>/dev/null || true
           echo "=== Output directory ==="
           ls -lh out/target/product/sapphire/
