@@ -42,10 +42,7 @@ on property:init.svc.adbd=stopped
 
 on property:ro.boot.usbcontroller=*
     setprop sys.usb.controller ${ro.boot.usbcontroller}
-    write /sys/bus/platform/devices/4e00000.ssusb/mode peripheral
-
-on property:ro.boot.usb.dwc3_msm=*
-    write /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm}/mode peripheral
+    # Keep 4e00000.ssusb in hardware DRD auto-switch mode (do not force peripheral) so USB OTG works.
 
 on property:sys.usb.config=adb && property:sys.usb.configfs=1
     start adbd

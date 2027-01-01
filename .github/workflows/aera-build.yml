@@ -96,7 +96,7 @@ jobs:
           mv "$GITHUB_WORKSPACE/aera_device_tmp" ~/aera/device/xiaomi/sapphire
           ls -la ~/aera/device/xiaomi/sapphire
 
-      - name: Apply sapphire CI patches (mkbootfs sbin + UI slider)
+      - name: Apply sapphire CI patches (mkbootfs sbin, UI slider, font, browser GPU, Gboard EN/RU keyboard)
         run: |
           python3 - << 'PY'
           import os, re, sys
@@ -211,6 +211,38 @@ jobs:
           else:
               print(f"ERROR: {fb_path} not found!", file=sys.stderr)
               sys.exit(1)
+
+          # 4) Patch AERA browser jail for Adreno 610 Turnip (TU_DEBUG=noconform instead of ZINK_DESCRIPTORS=lazy)
+          jail_path = os.path.join(root, "bootable/recovery/aeraui/features/browser/jail_main.cpp")
+          if os.path.isfile(jail_path):
+              jtxt = open(jail_path, "r", encoding="utf-8").read()
+              old_j = '"ZINK_DESCRIPTORS=lazy"'
+              new_j = '"TU_DEBUG=noconform"'
+              if old_j in jtxt:
+                  open(jail_path, "w", encoding="utf-8").write(jtxt.replace(old_j, new_j, 1))
+                  print(f"  Patched {jail_path} (ZINK_DESCRIPTORS=lazy -> TU_DEBUG=noconform for Adreno 610)")
+              elif new_j in jtxt:
+                  print(f"  {jail_path} already patched for Adreno 610.")
+              else:
+                  print(f"ERROR: {old_j} not found in {jail_path}!", file=sys.stderr)
+                  sys.exit(1)
+          else:
+              print(f"ERROR: {jail_path} not found!", file=sys.stderr)
+              sys.exit(1)
+
+          # 5) Install Gboard-style Material You EN/RU (ЙЦУКЕН) animated keyboard
+          kb_src = os.path.join(root, "device/xiaomi/sapphire/patches/aeraui/phone_keyboard.hpp")
+          kb_dst = os.path.join(root, "bootable/recovery/aeraui/components/phone_keyboard.hpp")
+          if not os.path.isfile(kb_src):
+              print(f"ERROR: Missing keyboard patch: {kb_src}", file=sys.stderr)
+              sys.exit(1)
+          if not os.path.isfile(kb_dst):
+              print(f"ERROR: Missing upstream keyboard header: {kb_dst}", file=sys.stderr)
+              sys.exit(1)
+          kb_data = open(kb_src, "rb").read()
+          open(kb_dst, "wb").write(kb_data)
+          os.chmod(kb_dst, 0o644)
+          print(f"  Installed Gboard-style EN/RU keyboard -> {kb_dst} ({len(kb_data)} bytes)")
           PY
 
       - name: Build AERA Recovery image
@@ -380,6 +412,15 @@ jobs:
                   "system/bin/unified-script.sh",
                   "system/bin/pre_rom_flash.sh",
                   "system/bin/load-wifi-sapphire.sh",
+                  "system/bin/load-gpu-sapphire.sh",
+                  "system/bin/aera-audio-bootstrap",
+                  "system/bin/aera-audio-bridge",
+                  "system/bin/aera-rmtfs-ro",
+                  "system/bin/aera-pd-mapper",
+                  "system/bin/aera-tftp-server",
+                  "system/bin/aera-pm-service",
+                  "system/bin/aera-pm-proxy",
+                  "system/bin/aera-cnss-daemon",
                   "system/bin/wpa_supplicant",
                   "vendor/bin/qseecomd",
                   "vendor/bin/hw/android.hardware.security.keymint-service-qti",
@@ -428,7 +469,9 @@ jobs:
                           fail(f"Invalid/wrong entry in init.recovery.usb.rc: {bad!r}")
                   if "4e00000.ssusb" not in utxt:
                       fail("Missing SM6225 USB controller 4e00000.ssusb in init.recovery.usb.rc")
-                  print("  OK init.recovery.usb.rc uses 4e00000.ssusb cleanly")
+                  if "mode peripheral" in utxt:
+                      fail("Forced 'mode peripheral' in init.recovery.usb.rc breaks USB OTG!")
+                  print("  OK init.recovery.usb.rc uses 4e00000.ssusb cleanly (USB OTG DRD enabled)")
 
               # Verify modules.load.recovery has 0 duplicates, 0 missing .ko, and no qcom-dload-mode.ko
               mod_dir = os.path.join(extract_dir, "vendor/lib/modules/1.1")
@@ -457,18 +500,43 @@ jobs:
               # Verify Wi-Fi runtime assets are included
               for rel in (
                   "init.recovery.wifi.rc",
+                  "init.recovery.audio.rc",
                   "vendor/etc/wifi/wpa_supplicant.conf",
                   "vendor/etc/wifi/WCNSS_qcom_cfg.ini",
                   "system/bin/load-wifi-sapphire.sh",
+                  "system/bin/load-gpu-sapphire.sh",
+                  "system/bin/aera-audio-bootstrap",
+                  "system/bin/aera-audio-bridge",
+                  "system/bin/aera-rmtfs-ro",
+                  "system/bin/aera-pd-mapper",
+                  "system/bin/aera-tftp-server",
+                  "system/bin/aera-pm-service",
+                  "system/bin/aera-pm-proxy",
+                  "system/bin/aera-cnss-daemon",
+                  "vendor/aera-audio-abi/aera-gsl-dynfix.so",
+                  "vendor/firmware/a610_zap.mdt",
+                  "vendor/firmware/a630_sqe.fw",
+                  "vendor/firmware/fs1815.fsm",
+                  "vendor/lib/modules/aera-gpu/msm_kgsl.ko",
               ):
                   if not os.path.isfile(os.path.join(extract_dir, rel)):
-                      fail(f"Missing Wi-Fi asset in ramdisk: {rel}")
+                      fail(f"Missing runtime asset in ramdisk: {rel}")
+              if os.path.exists(os.path.join(extract_dir, "system/bin/rmt_storage")):
+                  fail("Forbidden EFS-writing binary system/bin/rmt_storage found in ramdisk!")
+              if os.path.exists(os.path.join(extract_dir, "vendor/aera-vndk33/libc++.so")):
+                  fail("Forbidden vendor/aera-vndk33/libc++.so found in ramdisk!")
+              audio_rc = open(os.path.join(extract_dir, "init.recovery.audio.rc"), errors="replace").read()
+              if "vendor.audio.gsl.shmem.dmaheap.uncached true" not in audio_rc:
+                  fail("Missing vendor.audio.gsl.shmem.dmaheap.uncached true in init.recovery.audio.rc!")
+              jail_bin = os.path.join(extract_dir, "system/bin/aera-browser-jail")
+              if os.path.isfile(jail_bin) and b"TU_DEBUG=noconform" not in open(jail_bin, "rb").read():
+                  fail("system/bin/aera-browser-jail is missing TU_DEBUG=noconform Adreno 610 patch!")
               wcnss_link = os.path.join(extract_dir, "vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
               if not (os.path.exists(wcnss_link) or os.path.islink(wcnss_link)):
                   fail("Missing vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini")
               if not os.path.isfile(os.path.join(extract_dir, "system/bin/wpa_supplicant")):
                   fail("Missing system/bin/wpa_supplicant (AERA_ENABLE_WLAN=1 did not install it!)")
-              print("  OK Wi-Fi assets present (init.recovery.wifi.rc, wpa_supplicant, wpa_supplicant.conf, WCNSS_qcom_cfg.ini, load-wifi-sapphire.sh)")
+              print("  OK Wi-Fi/Audio/GPU/OTG runtime assets present and Anti-EDL safe")
 
               # Verify bundled default InterDisplay font is present in ramdisk
               inter_font = os.path.join(extract_dir, "twres/fonts/InterDisplay-Regular.ttf")
@@ -497,7 +565,10 @@ jobs:
 
               # Check DT_NEEDED for critical binaries if readelf is available
               if subprocess.run(["which", "readelf"], capture_output=True).returncode == 0:
-                  lib_dirs = [os.path.join(extract_dir, d) for d in ("system/lib64", "system/lib64/bootstrap", "vendor/lib64", "system/lib64/hw", "vendor/lib64/hw")]
+                  lib_dirs = [os.path.join(extract_dir, d) for d in (
+                      "system/lib64", "system/lib64/bootstrap", "system/lib64/aera-wlan",
+                      "vendor/lib64", "vendor/aera-vndk33", "vendor/aera-audio-abi",
+                      "system/lib64/hw", "vendor/lib64/hw")]
                   provided = set()
                   for ld in lib_dirs:
                       if os.path.isdir(ld):
@@ -510,6 +581,14 @@ jobs:
                       "system/bin/adbd",
                       "system/bin/fastbootd",
                       "system/bin/wpa_supplicant",
+                      "system/bin/aera-audio-bridge",
+                      "system/bin/aera-rmtfs-ro",
+                      "system/bin/aera-pd-mapper",
+                      "system/bin/aera-tftp-server",
+                      "system/bin/aera-pm-service",
+                      "system/bin/aera-pm-proxy",
+                      "system/bin/aera-cnss-daemon",
+                      "vendor/aera-audio-abi/aera-gsl-dynfix.so",
                       "vendor/bin/qseecomd",
                       "vendor/bin/hw/android.hardware.security.keymint-service-qti",
                       "vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti",
