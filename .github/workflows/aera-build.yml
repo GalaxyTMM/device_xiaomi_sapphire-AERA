@@ -96,7 +96,7 @@ jobs:
           mv "$GITHUB_WORKSPACE/aera_device_tmp" ~/aera/device/xiaomi/sapphire
           ls -la ~/aera/device/xiaomi/sapphire
 
-      - name: Apply sapphire CI patches (mkbootfs sbin, UI slider, font, browser GPU, Gboard EN/RU keyboard)
+      - name: Apply sapphire CI patches (mkbootfs sbin, UI layout/buttons, font, browser GPU, Gboard EN/RU keyboard)
         run: |
           python3 - << 'PY'
           import os, re, sys
@@ -160,7 +160,7 @@ jobs:
                           print(f"    {j}: {new_src.splitlines()[j - 1]}")
                       break
 
-          # 2) Ensure Sheet() confirm slider never overflows sheet inner width on any resolution
+          # 2) UI fixes: clamp confirm slider width + center ALL Button() labels
           uic_path = os.path.join(root, "bootable/recovery/aeraui/components/ui_components.hpp")
           if os.path.isfile(uic_path):
               u = open(uic_path, "r", encoding="utf-8").read()
@@ -170,12 +170,35 @@ jobs:
                   "sheet_width - (compact_glass ? 96 : 112));"
               )
               if old in u:
-                  open(uic_path, "w", encoding="utf-8").write(u.replace(old, new, 1))
+                  u = u.replace(old, new, 1)
                   print(f"  Patched {uic_path} (clamped confirm slider track_width)")
               elif new in u:
                   print(f"  {uic_path} already clamped.")
               else:
                   print(f"  WARN: pattern not found in {uic_path}, skipping clamp.")
+              # Center text inside FitButtonLabel() so short labels & icons never hug the left edge
+              old_fbl = (
+                  "  FitLabelToLines(label, width, 1,\n"
+                  "                  {&lv_font_montserrat_32, &lv_font_montserrat_28,\n"
+                  "                   &lv_font_montserrat_24, &lv_font_montserrat_20,\n"
+                  "                   &lv_font_montserrat_18, &lv_font_montserrat_16});\n"
+                  "  lv_obj_center(label);"
+              )
+              new_fbl = (
+                  "  FitLabelToLines(label, width, 1,\n"
+                  "                  {&lv_font_montserrat_32, &lv_font_montserrat_28,\n"
+                  "                   &lv_font_montserrat_24, &lv_font_montserrat_20,\n"
+                  "                   &lv_font_montserrat_18, &lv_font_montserrat_16});\n"
+                  "  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);\n"
+                  "  lv_obj_center(label);"
+              )
+              if old_fbl in u:
+                  u = u.replace(old_fbl, new_fbl, 1)
+                  print(f"  Patched {uic_path} (centered FitButtonLabel text)")
+              elif new_fbl not in u:
+                  print(f"ERROR: FitButtonLabel block not found in {uic_path}!", file=sys.stderr)
+                  sys.exit(1)
+              open(uic_path, "w", encoding="utf-8").write(u)
           else:
               print(f"  WARN: {uic_path} not found, skipping clamp.")
 
@@ -243,6 +266,171 @@ jobs:
           open(kb_dst, "wb").write(kb_data)
           os.chmod(kb_dst, 0o644)
           print(f"  Installed Gboard-style EN/RU keyboard -> {kb_dst} ({len(kb_data)} bytes)")
+
+          # 6) Fix browser toolbar icon centering (<, >, refresh, home, downloads, settings)
+          web_path = os.path.join(root, "bootable/recovery/aeraui/features/browser/web_scene.cpp")
+          if not os.path.isfile(web_path):
+              print(f"ERROR: {web_path} not found!", file=sys.stderr)
+              sys.exit(1)
+          wt = open(web_path, "r", encoding="utf-8").read()
+          old_wb = (
+              "    lv_obj_set_style_text_font(lv_obj_get_child(button, 0),\n"
+              "                               UiFont(&lv_font_montserrat_48), 0);"
+          )
+          new_wb = (
+              "    auto *glyph = lv_obj_get_child(button, 0);\n"
+              "    lv_obj_set_style_text_font(glyph, UiFont(&lv_font_montserrat_48), 0);\n"
+              "    lv_obj_set_size(glyph, LV_SIZE_CONTENT, LV_SIZE_CONTENT);\n"
+              "    lv_obj_set_style_text_align(glyph, LV_TEXT_ALIGN_CENTER, 0);\n"
+              "    lv_obj_center(glyph);"
+          )
+          if old_wb in wt:
+              open(web_path, "w", encoding="utf-8").write(wt.replace(old_wb, new_wb, 1))
+              print(f"  Patched {web_path} (centered browser toolbar icon buttons)")
+          elif new_wb not in wt:
+              print(f"ERROR: browser toolbar block not found in {web_path}!", file=sys.stderr)
+              sys.exit(1)
+
+          # 7) Fix Quick Settings shade (symmetric 3x2 portrait grid, wider tiles, no clipped names/shortcuts)
+          sb_path = os.path.join(root, "bootable/recovery/aeraui/core/status_bar.cpp")
+          if not os.path.isfile(sb_path):
+              print(f"ERROR: {sb_path} not found!", file=sys.stderr)
+              sys.exit(1)
+          sb = open(sb_path, "r", encoding="utf-8").read()
+          sb_repls = [
+              (
+                  "  int tile_offset = 0, tile_y = 0, tile_width = 0, tile_height = 0, tile_gap = 0;",
+                  "  int tile_offset = 0, tile_y = 0, tile_width = 0, tile_height = 0, tile_gap = 0, tile_content_width = 0;",
+                  "StatusState tile_content_width",
+              ),
+              (
+                  "  const int text_width = width - (compact ? 128 : 60);\n"
+                  "  const int name_y = compact ? 12 : height >= 270 ? 128 : 112;\n"
+                  "  const int detail_y = compact ? 56 : height >= 270 ? 198 : 168;\n"
+                  "  lv_obj_set_pos(name, compact ? 104 : 30, name_y);\n"
+                  "  lv_obj_set_width(name, text_width);\n"
+                  "  lv_point_t name_size{};\n"
+                  "  lv_text_get_size(&name_size, i18n::Translate(title), UiFont(compact ? &lv_font_montserrat_24 : &lv_font_montserrat_32),\n"
+                  "      0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);\n"
+                  "  if (name_size.x > text_width) {\n"
+                  "    widgets::FitLabelToLines(name, text_width, compact ? 1 : 2,\n"
+                  "        {height >= 270 ? &lv_font_montserrat_28 : &lv_font_montserrat_24, &lv_font_montserrat_20});\n"
+                  "    lv_obj_set_height(name, detail_y - name_y);\n"
+                  "  }\n"
+                  "  *detail = Label(tile, \"\", &lv_font_montserrat_24, kMutedStrong);\n"
+                  "  lv_obj_set_pos(*detail, compact ? 104 : 30, detail_y);",
+                  "  const int text_x = compact ? 104 : 22;\n"
+                  "  const int text_width = width - (compact ? 124 : 44);\n"
+                  "  const int name_y = compact ? 12 : height >= 270 ? 116 : 104;\n"
+                  "  const int detail_y = compact ? 56 : height >= 270 ? 210 : 178;\n"
+                  "  lv_obj_set_pos(name, text_x, name_y);\n"
+                  "  lv_obj_set_width(name, text_width);\n"
+                  "  lv_point_t name_size{};\n"
+                  "  lv_text_get_size(&name_size, i18n::Translate(title), UiFont(compact ? &lv_font_montserrat_24 : &lv_font_montserrat_32),\n"
+                  "      0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);\n"
+                  "  if (name_size.x > text_width) {\n"
+                  "    widgets::FitLabelToLines(name, text_width, compact ? 1 : 2,\n"
+                  "        {height >= 270 ? &lv_font_montserrat_28 : &lv_font_montserrat_24,\n"
+                  "         &lv_font_montserrat_20, &lv_font_montserrat_18, &lv_font_montserrat_16});\n"
+                  "    lv_obj_set_height(name, std::max(0, detail_y - name_y - 4));\n"
+                  "  }\n"
+                  "  *detail = Label(tile, \"\", &lv_font_montserrat_24, kMutedStrong);\n"
+                  "  lv_obj_set_pos(*detail, text_x, detail_y);",
+                  "QuickTile text bounds & font fallback",
+              ),
+              (
+                  "  unsigned index = 0;\n"
+                  "  auto add = [&](lv_obj_t **tile, lv_obj_t **detail, const char *symbol, const char *title) {\n"
+                  "    *tile = QuickTile(state, state->tile_offset + (index % kQuickTileColumns) * (state->tile_width + state->tile_gap),\n"
+                  "        state->tile_y + (index / kQuickTileColumns) * (state->tile_height + state->tile_gap),\n"
+                  "        state->tile_width, state->tile_height, symbol, title, detail);",
+                  "  const int total_tiles = 5 + (state->shade_has_mobile ? 1 : 0) + (state->shade_has_recorder ? 1 : 0);\n"
+                  "  const bool is_portrait = lv_obj_get_width(state->screen) <= lv_obj_get_height(state->screen);\n"
+                  "  const int cols = is_portrait ? (total_tiles <= 6 ? 3 : total_tiles <= 8 ? 4 : kQuickTileColumns) : kQuickTileColumns;\n"
+                  "  const int tile_w = state->tile_content_width > 0\n"
+                  "      ? (state->tile_content_width - state->tile_gap * (cols - 1)) / cols\n"
+                  "      : state->tile_width;\n"
+                  "  unsigned index = 0;\n"
+                  "  auto add = [&](lv_obj_t **tile, lv_obj_t **detail, const char *symbol, const char *title) {\n"
+                  "    *tile = QuickTile(state, state->tile_offset + (index % cols) * (tile_w + state->tile_gap),\n"
+                  "        state->tile_y + (index / cols) * (state->tile_height + state->tile_gap),\n"
+                  "        tile_w, state->tile_height, symbol, title, detail);",
+                  "RebuildQuickTiles symmetric 3x2 portrait grid",
+              ),
+              (
+                  "  auto *label = Label(button, text, &lv_font_montserrat_32, kText);\n"
+                  "  lv_obj_center(label);",
+                  "  auto *label = Label(button, text, &lv_font_montserrat_32, kText);\n"
+                  "  widgets::FitLabelToLines(label, std::max(80, width - 36), 1,\n"
+                  "      {&lv_font_montserrat_32, &lv_font_montserrat_28, &lv_font_montserrat_24,\n"
+                  "       &lv_font_montserrat_20, &lv_font_montserrat_18, &lv_font_montserrat_16});\n"
+                  "  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);\n"
+                  "  lv_obj_center(label);",
+                  "AddShortcut FitLabelToLines + center",
+              ),
+              (
+                  "  state->tile_width = tile_width; state->tile_height = tile_height; state->tile_gap = tile_gap;",
+                  "  state->tile_width = tile_width; state->tile_height = tile_height; state->tile_gap = tile_gap; state->tile_content_width = content_width;",
+                  "BuildShade tile_content_width",
+              ),
+          ]
+          for old_s, new_s, desc in sb_repls:
+              if new_s in sb:
+                  print(f"  {sb_path} already patched ({desc})")
+              elif old_s in sb:
+                  sb = sb.replace(old_s, new_s, 1)
+                  print(f"  Patched {sb_path} ({desc})")
+              else:
+                  print(f"ERROR: pattern not found in {sb_path} ({desc})!", file=sys.stderr)
+                  sys.exit(1)
+          open(sb_path, "w", encoding="utf-8").write(sb)
+
+          # 8) Fix Menu Reboot/About overlapping bottom navigation dock on non-3200px heights
+          ts_path = os.path.join(root, "bootable/recovery/aeraui/scenes/tool_scene.cpp")
+          if not os.path.isfile(ts_path):
+              print(f"ERROR: {ts_path} not found!", file=sys.stderr)
+              sys.exit(1)
+          ts = open(ts_path, "r", encoding="utf-8").read()
+          ts_repls = [
+              (
+                  "  state->list = Scroll(state->screen, landscape ? 340 : 452,\n"
+                  "                       landscape ? 438 : 1900);",
+                  "  const int menu_screen_h = lv_obj_get_height(state->screen);\n"
+                  "  const int menu_nav_h = NavigationHeight(state->screen);\n"
+                  "  const int menu_reboot_h = landscape ? 190 : 216;\n"
+                  "  const int menu_about_h = landscape ? 190 : 204;\n"
+                  "  const int menu_reboot_y = landscape ? 1010 : menu_screen_h - menu_nav_h - 28 - menu_reboot_h;\n"
+                  "  const int menu_about_y = landscape ? 798 : menu_reboot_y - 24 - menu_about_h;\n"
+                  "  const int menu_list_y = landscape ? 340 : 452;\n"
+                  "  const int menu_list_h = landscape ? 438 : std::max(240, menu_about_y - 32 - menu_list_y);\n"
+                  "  state->list = Scroll(state->screen, menu_list_y, menu_list_h);",
+                  "BuildMenu dynamic list height",
+              ),
+              (
+                  "    const int pinned_y = about ? (landscape ? 798 : 2398)\n"
+                  "                               : (landscape ? 1010 : 2648);\n"
+                  "    lv_obj_set_pos(card, pinned ? 64 : column * (landscape ? 1016 : card_width + 32),\n"
+                  "                   pinned ? pinned_y : row * card_step);\n"
+                  "    lv_obj_set_size(card, pinned ? (landscape ? 3040 : page_width) : card_width,\n"
+                  "                    pinned ? (landscape ? 190 : about ? 218 : 232)\n"
+                  "                           : card_height);",
+                  "    const int pinned_y = about ? menu_about_y : menu_reboot_y;\n"
+                  "    lv_obj_set_pos(card, pinned ? 64 : column * (landscape ? 1016 : card_width + 32),\n"
+                  "                   pinned ? pinned_y : row * card_step);\n"
+                  "    lv_obj_set_size(card, pinned ? (landscape ? 3040 : page_width) : card_width,\n"
+                  "                    pinned ? (about ? menu_about_h : menu_reboot_h)\n"
+                  "                           : card_height);",
+                  "BuildMenu dynamic pinned About/Reboot geometry",
+              ),
+          ]
+          for old_t, new_t, desc in ts_repls:
+              if old_t in ts:
+                  ts = ts.replace(old_t, new_t, 1)
+                  print(f"  Patched {ts_path} ({desc})")
+              elif new_t not in ts:
+                  print(f"ERROR: pattern not found in {ts_path} ({desc})!", file=sys.stderr)
+                  sys.exit(1)
+          open(ts_path, "w", encoding="utf-8").write(ts)
           PY
 
       - name: Build AERA Recovery image
