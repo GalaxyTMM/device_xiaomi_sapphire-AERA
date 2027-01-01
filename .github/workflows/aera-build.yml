@@ -604,6 +604,18 @@ jobs:
                   ("const int keyboard_height = std::min(900, screen_height * 29 / 100);",
                    "const int keyboard_height = std::min(1180, screen_height * 37 / 100);",
                    "editor keyboard height"),
+                  ("if (state->directory.empty() || stat(state->directory.c_str(), &initial) || !S_ISDIR(initial.st_mode)) state->directory = RecoveryStorage();",
+                   "if (state->directory.empty() || stat(state->directory.c_str(), &initial) || !S_ISDIR(initial.st_mode)) {\n"
+                   "    state->directory = RecoveryStorage();\n"
+                   "    if ((state->directory.empty() || state->directory == \"/data/recovery\") &&\n"
+                   "        stat(\"/sdcard\", &initial) == 0 && S_ISDIR(initial.st_mode))\n"
+                   "      state->directory = \"/sdcard\";\n"
+                   "  }",
+                   "default Files path to /sdcard when accessible"),
+                  ("if (RecoveryDataLocked()) capacity = \"Internal storage is locked\";",
+                   "if (RecoveryDataLocked() && state->directory != \"/sdcard\" && state->directory.rfind(\"/sdcard/\", 0) != 0)\n"
+                   "    capacity = \"Internal storage is locked\";",
+                   "hide locked banner when browsing /sdcard"),
               ]),
               ("bootable/recovery/aeraui/scenes/tool_scene.cpp", [
                   ("lv_obj_set_pos(keyboard, landscape ? 1100 : 48, landscape ? 330 : 1540);\n"
