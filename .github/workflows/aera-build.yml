@@ -96,7 +96,7 @@ jobs:
           mv "$GITHUB_WORKSPACE/aera_device_tmp" ~/aera/device/xiaomi/sapphire
           ls -la ~/aera/device/xiaomi/sapphire
 
-      - name: Apply sapphire CI patches (mkbootfs sbin, UI layout/buttons, font, browser GPU, Gboard EN/RU keyboard)
+      - name: Apply sapphire CI patches (mkbootfs sbin, UI layout/buttons, landscape rotation, font, browser GPU, Gboard EN/RU keyboard)
         run: |
           python3 - << 'PY'
           import os, re, sys
@@ -431,6 +431,127 @@ jobs:
                   print(f"ERROR: pattern not found in {ts_path} ({desc})!", file=sys.stderr)
                   sys.exit(1)
           open(ts_path, "w", encoding="utf-8").write(ts)
+
+          # 9) Fix landscape rendering & stride bug on software-scaled FULL mode (LVGL 9):
+          #    When landscape_ is toggled on adaptive/scaled software DRM scanout,
+          #    LVGL's LV_DISPLAY_ROTATION_90 leaves draw_buf stride at portrait width_
+          #    and PresentScaledSoftware() does not rotate the buffer, slicing the UI.
+          #    Use LV_DISPLAY_ROTATION_0 with swapped resolution+stride and rotate 90 deg
+          #    inside PresentScaledSoftware(), matching SetPointer()'s coordinates exactly.
+          eng_path = os.path.join(root, "bootable/recovery/aeraui/core/engine.cpp")
+          if not os.path.isfile(eng_path):
+              print(f"ERROR: {eng_path} not found!", file=sys.stderr)
+              sys.exit(1)
+          eng = open(eng_path, "r", encoding="utf-8").read()
+          eng_repls = [
+              (
+                  "    const auto *source = reinterpret_cast<const uint32_t *>(pixels);\n"
+                  "    for (int32_t y = 0; y < physical_height_; ++y) {\n"
+                  "      const int32_t source_y = static_cast<int32_t>(\n"
+                  "          static_cast<int64_t>(y) * height_ / physical_height_);\n"
+                  "      auto *destination = reinterpret_cast<uint32_t *>(\n"
+                  "          surface->data + static_cast<size_t>(y) * surface->row_bytes);\n"
+                  "      for (int32_t x = 0; x < physical_width_; ++x) {\n"
+                  "        const int32_t source_x = static_cast<int32_t>(\n"
+                  "            static_cast<int64_t>(x) * width_ / physical_width_);\n"
+                  "        destination[x] = source[static_cast<size_t>(source_y) * width_ +\n"
+                  "                                source_x];\n"
+                  "      }\n"
+                  "    }",
+                  "    const auto *source = reinterpret_cast<const uint32_t *>(pixels);\n"
+                  "    if (landscape_) {\n"
+                  "      // draw_buffer_ is rendered at height_ x width_ (stride = height_) when rotated.\n"
+                  "      for (int32_t y = 0; y < physical_height_; ++y) {\n"
+                  "        const int32_t source_x = static_cast<int32_t>(\n"
+                  "            static_cast<int64_t>(physical_height_ - 1 - y) * height_ /\n"
+                  "            physical_height_);\n"
+                  "        auto *destination = reinterpret_cast<uint32_t *>(\n"
+                  "            surface->data + static_cast<size_t>(y) * surface->row_bytes);\n"
+                  "        for (int32_t x = 0; x < physical_width_; ++x) {\n"
+                  "          const int32_t source_y = static_cast<int32_t>(\n"
+                  "              static_cast<int64_t>(x) * width_ / physical_width_);\n"
+                  "          destination[x] = source[static_cast<size_t>(source_y) * height_ +\n"
+                  "                                  source_x];\n"
+                  "        }\n"
+                  "      }\n"
+                  "    } else {\n"
+                  "      for (int32_t y = 0; y < physical_height_; ++y) {\n"
+                  "        const int32_t source_y = static_cast<int32_t>(\n"
+                  "            static_cast<int64_t>(y) * height_ / physical_height_);\n"
+                  "        auto *destination = reinterpret_cast<uint32_t *>(\n"
+                  "            surface->data + static_cast<size_t>(y) * surface->row_bytes);\n"
+                  "        for (int32_t x = 0; x < physical_width_; ++x) {\n"
+                  "          const int32_t source_x = static_cast<int32_t>(\n"
+                  "              static_cast<int64_t>(x) * width_ / physical_width_);\n"
+                  "          destination[x] = source[static_cast<size_t>(source_y) * width_ +\n"
+                  "                                  source_x];\n"
+                  "        }\n"
+                  "      }\n"
+                  "    }",
+                  "PresentScaledSoftware 90-deg landscape rotation",
+              ),
+              (
+                  "    data->point = self->landscape_\n"
+                  "        ? lv_point_t{self->mouse_y_, self->height_ - self->mouse_x_ - 1}\n"
+                  "        : lv_point_t{self->mouse_x_, self->mouse_y_};",
+                  "    const bool lvgl_rotated =\n"
+                  "        self->landscape_ && (self->gpu_accelerated_ || self->draw_buffer_ == nullptr);\n"
+                  "    data->point = lvgl_rotated\n"
+                  "        ? lv_point_t{self->mouse_y_, self->height_ - self->mouse_x_ - 1}\n"
+                  "        : lv_point_t{self->mouse_x_, self->mouse_y_};",
+                  "ReadMouse coordinate mapping for software landscape",
+              ),
+              (
+                  "    if (self->landscape_) {\n"
+                  "      // LVGL rotates pointer coordinates after this callback.  Supply the",
+                  "    const bool lvgl_rotated =\n"
+                  "        self->landscape_ && (self->gpu_accelerated_ || self->draw_buffer_ == nullptr);\n"
+                  "    if (lvgl_rotated) {\n"
+                  "      // LVGL rotates pointer coordinates after this callback.  Supply the",
+                  "ReadPointer coordinate mapping for software landscape",
+              ),
+              (
+                  "  void ApplyDisplayRotation(bool landscape) {\n"
+                  "    landscape_ = landscape;\n"
+                  "    if (display_ != nullptr) {\n"
+                  "      lv_display_set_rotation(\n"
+                  "          display_, landscape_ ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0);\n"
+                  "    }\n"
+                  "    SyncAudioRotation();\n"
+                  "  }",
+                  "  void ApplyDisplayRotation(bool landscape) {\n"
+                  "    landscape_ = landscape;\n"
+                  "    if (display_ != nullptr) {\n"
+                  "      if (!gpu_accelerated_ && draw_buffer_ != nullptr) {\n"
+                  "        const int32_t rw = landscape_ ? height_ : width_;\n"
+                  "        const int32_t rh = landscape_ ? width_ : height_;\n"
+                  "        lv_display_set_rotation(display_, LV_DISPLAY_ROTATION_0);\n"
+                  "        lv_display_set_resolution(display_, rw, rh);\n"
+                  "        lv_display_set_buffers_with_stride(\n"
+                  "            display_, draw_buffer_, nullptr,\n"
+                  "            static_cast<uint32_t>(buffer_size_),\n"
+                  "            static_cast<uint32_t>(rw * kBytesPerPixel),\n"
+                  "            LV_DISPLAY_RENDER_MODE_FULL);\n"
+                  "      } else {\n"
+                  "        lv_display_set_rotation(\n"
+                  "            display_, landscape_ ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0);\n"
+                  "      }\n"
+                  "    }\n"
+                  "    SyncAudioRotation();\n"
+                  "  }",
+                  "ApplyDisplayRotation software FULL mode resolution+stride swap",
+              ),
+          ]
+          for old_e, new_e, desc in eng_repls:
+              if new_e in eng:
+                  print(f"  {eng_path} already patched ({desc})")
+              elif old_e in eng:
+                  eng = eng.replace(old_e, new_e, 1)
+                  print(f"  Patched {eng_path} ({desc})")
+              else:
+                  print(f"ERROR: pattern not found in {eng_path} ({desc})!", file=sys.stderr)
+                  sys.exit(1)
+          open(eng_path, "w", encoding="utf-8").write(eng)
           PY
 
       - name: Build AERA Recovery image
