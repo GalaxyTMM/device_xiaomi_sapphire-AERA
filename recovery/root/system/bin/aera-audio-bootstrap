@@ -38,13 +38,16 @@ mkdir -p "${stock_root}" "${vendor_root}" "${system_root}" /odm /vendor_dlkm /fi
 # Ensure RAM-only RFS symlinks exist even if audio starts before Wi-Fi
 mkdir -p /tmp/aera_rfs/rfs/msm/adsp /tmp/aera_rfs/rfs/shared /tmp/aera_rfs/hlos_rfs/shared \
     /tmp/aera_rfs/tombstones/lpass 2>/dev/null || true
+chmod -R 0777 /tmp/aera_rfs 2>/dev/null || true
 mkdir -p /vendor/rfs/msm/adsp/readonly/vendor 2>/dev/null || true
+chmod 0755 /vendor /vendor/firmware_mnt /vendor/firmware /vendor/rfs /vendor/rfs/msm /vendor/rfs/msm/adsp /vendor/rfs/msm/adsp/readonly /vendor/rfs/msm/adsp/readonly/vendor 2>/dev/null || true
 ln -sfn /tmp/aera_rfs/hlos_rfs/shared /vendor/rfs/msm/adsp/hlos 2>/dev/null || true
 ln -sfn /tmp/aera_rfs/tombstones/lpass /vendor/rfs/msm/adsp/ramdumps 2>/dev/null || true
 ln -sfn /tmp/aera_rfs/rfs/msm/adsp /vendor/rfs/msm/adsp/readwrite 2>/dev/null || true
 ln -sfn /tmp/aera_rfs/rfs/shared /vendor/rfs/msm/adsp/shared 2>/dev/null || true
 ln -sfn /vendor/firmware_mnt /vendor/rfs/msm/adsp/readonly/firmware 2>/dev/null || true
 ln -sfn /vendor/firmware /vendor/rfs/msm/adsp/readonly/vendor/firmware 2>/dev/null || true
+ln -sfn /vendor/firmware_mnt /vendor/rfs/msm/adsp/readonly/vendor/firmware_mnt 2>/dev/null || true
 
 lock_attempt=0
 while ! mkdir "${lock}" 2>/dev/null; do

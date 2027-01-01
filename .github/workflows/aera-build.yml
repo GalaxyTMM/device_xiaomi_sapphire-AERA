@@ -552,6 +552,90 @@ jobs:
                   print(f"ERROR: pattern not found in {eng_path} ({desc})!", file=sys.stderr)
                   sys.exit(1)
           open(eng_path, "w", encoding="utf-8").write(eng)
+
+          # 10) Enlarge keyboard container heights across main apps for comfortable Gboard sizing
+          kb_size_patches = [
+              ("bootable/recovery/aeraui/features/browser/web_scene.cpp", [
+                  ("lv_obj_set_size(s->keyboard, landscape ? 2408 : 1440,\n                  landscape ? 900 : 950);",
+                   "lv_obj_set_size(s->keyboard, landscape ? 2408 : 1440,\n                  landscape ? 980 : 1240);",
+                   "browser keyboard height"),
+              ]),
+              ("bootable/recovery/aeraui/scenes/telegram_scene.cpp", [
+                  ("lv_obj_set_size(keyboard, 1228, 850);",
+                   "lv_obj_set_size(keyboard, 1228, 1080);",
+                   "telegram StyleKeyboard"),
+                  ("constexpr int keyboard_height = 790;",
+                   "constexpr int keyboard_height = 1080;",
+                   "telegram login keyboard"),
+                  ("constexpr int keyboard_height = 850;",
+                   "constexpr int keyboard_height = 1080;",
+                   "telegram 2fa keyboard"),
+                  ("constexpr int keyboard_height = 1000;",
+                   "constexpr int keyboard_height = 1240;",
+                   "telegram chat keyboard"),
+                  ("const int composer_y = scene->landscape ? 170 : visible ? 1790 : 2780;",
+                   "const int composer_y = scene->landscape ? 170 : visible ? 1660 : 2780;",
+                   "telegram chat composer offset"),
+                  ("lv_obj_set_height(scene->list, scene->landscape ? 1080 :\n                    visible ? 1560 : 2520);",
+                   "lv_obj_set_height(scene->list, scene->landscape ? 1080 :\n                    visible ? 1430 : 2520);",
+                   "telegram chat list height"),
+              ]),
+              ("bootable/recovery/aeraui/scenes/wifi_scene.cpp", [
+                  ("lv_obj_set_size(sheet, 1312, 1400);",
+                   "lv_obj_set_size(sheet, 1312, 1720);",
+                   "wifi password sheet height"),
+                  ("lv_obj_set_size(keyboard, 1216, 650);",
+                   "lv_obj_set_size(keyboard, 1216, 970);",
+                   "wifi password keyboard height"),
+                  ("lv_obj_set_pos(ip, 0, 996); lv_obj_set_size(ip, 1216, 100);",
+                   "lv_obj_set_pos(ip, 0, 1316); lv_obj_set_size(ip, 1216, 100);",
+                   "wifi password ip button"),
+                  ("lv_obj_set_pos(cancel, 0, 1120);",
+                   "lv_obj_set_pos(cancel, 0, 1440);",
+                   "wifi password cancel button"),
+                  ("lv_obj_set_pos(connect, 636, 1120);",
+                   "lv_obj_set_pos(connect, 636, 1440);",
+                   "wifi password connect button"),
+              ]),
+              ("bootable/recovery/aeraui/scenes/home_scene.cpp", [
+                  ("std::min(landscape ? 680 : 1000, screen_height - keyboard_top));",
+                   "std::min(landscape ? 760 : 1240, screen_height - keyboard_top));",
+                   "files dialog keyboard height"),
+                  ("const int keyboard_height = std::min(900, screen_height * 29 / 100);",
+                   "const int keyboard_height = std::min(1180, screen_height * 37 / 100);",
+                   "editor keyboard height"),
+              ]),
+              ("bootable/recovery/aeraui/scenes/tool_scene.cpp", [
+                  ("lv_obj_set_pos(keyboard, landscape ? 1100 : 48, landscape ? 330 : 1540);\n"
+                   "  lv_obj_set_size(keyboard, landscape ? 2004 : ScreenWidth(state->screen) - 96,\n"
+                   "                  landscape ? 850 : 780);",
+                   "lv_obj_set_pos(keyboard, landscape ? 1100 : 48, landscape ? 330 : 1500);\n"
+                   "  lv_obj_set_size(keyboard, landscape ? 2004 : ScreenWidth(state->screen) - 96,\n"
+                   "                  landscape ? 900 : 1020);",
+                   "format data keyboard height"),
+              ]),
+              ("bootable/recovery/aeraui/scenes/terminal_scene.cpp", [
+                  ("const int keyboard_height = std::min(1098, (bottom - top) * 55 / 100);",
+                   "const int keyboard_height = std::min(1260, (bottom - top) * 60 / 100);",
+                   "terminal keyboard height"),
+              ]),
+          ]
+          for rel, repls in kb_size_patches:
+              fpath = os.path.join(root, rel)
+              if not os.path.isfile(fpath):
+                  print(f"ERROR: {fpath} not found!", file=sys.stderr)
+                  sys.exit(1)
+              ftxt = open(fpath, "r", encoding="utf-8").read()
+              for old_k, new_k, desc in repls:
+                  if new_k in ftxt:
+                      print(f"  {fpath} already patched ({desc})")
+                  elif old_k in ftxt:
+                      ftxt = ftxt.replace(old_k, new_k, 1)
+                      print(f"  Patched {fpath} ({desc})")
+                  else:
+                      print(f"ERROR: pattern not found in {fpath} ({desc})!", file=sys.stderr)
+                      sys.exit(1)
+              open(fpath, "w", encoding="utf-8").write(ftxt)
           PY
 
       - name: Build AERA Recovery image

@@ -234,7 +234,7 @@ inline constexpr lv_buttonmatrix_ctrl_t kTextControls[] = {
     Key(2, kUtility), Key(1, kLetter), Key(1, kLetter), Key(1, kLetter),
     Key(1, kLetter), Key(1, kLetter), Key(1, kLetter), Key(1, kLetter),
     Key(2),
-    Key(2, kUtility), Key(2, kUtility), Key(1), Key(6), Key(1), Key(2, kUtility)};
+    Key(2, kUtility), Key(2, kUtility), Key(1), Key(7), Key(1), Key(3, kUtility)};
 
 inline constexpr lv_buttonmatrix_ctrl_t kAzertyControls[] = {
     Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(),
@@ -246,7 +246,7 @@ inline constexpr lv_buttonmatrix_ctrl_t kAzertyControls[] = {
     Key(2, kLetter), Key(2, kLetter),
     Key(2, kUtility), Key(1, kLetter), Key(1, kLetter), Key(1, kLetter),
     Key(1, kLetter), Key(1, kLetter), Key(1, kLetter), Key(2),
-    Key(2, kUtility), Key(2, kUtility), Key(1), Key(6), Key(1), Key(2, kUtility)};
+    Key(2, kUtility), Key(2, kUtility), Key(1), Key(7), Key(1), Key(3, kUtility)};
 
 inline constexpr lv_buttonmatrix_ctrl_t kRuControls[] = {
     Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(),
@@ -259,14 +259,14 @@ inline constexpr lv_buttonmatrix_ctrl_t kRuControls[] = {
     Key(2, kUtility), Key(1, kLetter), Key(1, kLetter), Key(1, kLetter),
     Key(1, kLetter), Key(1, kLetter), Key(1, kLetter), Key(1, kLetter),
     Key(1, kLetter), Key(1, kLetter), Key(2),
-    Key(2, kUtility), Key(2, kUtility), Key(1), Key(6), Key(1), Key(2, kUtility)};
+    Key(2, kUtility), Key(2, kUtility), Key(1), Key(7), Key(1), Key(3, kUtility)};
 
 inline constexpr lv_buttonmatrix_ctrl_t kSpecialControls[] = {
     Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(),
     Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(), Key(),
     Key(2, kUtility), Key(), Key(), Key(), Key(), Key(), Key(), Key(),
     Key(2),
-    Key(2, kUtility), Key(2, kUtility), Key(1), Key(6), Key(1), Key(2, kUtility)};
+    Key(2, kUtility), Key(2, kUtility), Key(1), Key(7), Key(1), Key(3, kUtility)};
 
 inline bool SameKey(const char *key, const char *expected) {
   return key != nullptr && std::strcmp(key, expected) == 0;
@@ -504,7 +504,7 @@ inline void DrawKey(lv_event_t *event) {
 
   if (auto *fill = lv_draw_task_get_fill_dsc(task)) {
     // Gboard Material You geometry: pill action/modifier/space keys, rounded-rect letters.
-    fill->radius = (action || modifier || is_space) ? LV_RADIUS_CIRCLE : 16;
+    fill->radius = (action || modifier || is_space) ? LV_RADIUS_CIRCLE : 18;
     fill->color = action || shifted
                       ? (pressed ? design::kAccentPressed : design::kAccent)
                   : modifier ? (pressed ? design::kMainSelected
@@ -551,7 +551,7 @@ inline void DrawSpaceLabel(lv_event_t *event) {
     area.y1 += object.y1;
     area.y2 += object.y1;
 
-    const lv_font_t *font = design::UiFont(&lv_font_montserrat_20);
+    const lv_font_t *font = design::UiFont(&lv_font_montserrat_24);
     const int32_t line_h = lv_font_get_line_height(font);
     const int32_t box_h = area.y2 - area.y1 + 1;
     lv_area_t text_area = area;
@@ -586,19 +586,20 @@ inline void Style(lv_obj_t *keyboard, ShiftState *shift) {
   lv_obj_set_style_border_side(keyboard, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
   lv_obj_set_style_border_color(keyboard, design::kMainLine, LV_PART_MAIN);
   lv_obj_set_style_border_opa(keyboard, 96, LV_PART_MAIN);
-  lv_obj_set_style_radius(keyboard, 28, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(keyboard, 12, LV_PART_MAIN);
+  lv_obj_set_style_radius(keyboard, 22, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(keyboard, 6, LV_PART_MAIN);
+  lv_obj_set_style_pad_bottom(keyboard, 12, LV_PART_MAIN);
   lv_obj_set_style_pad_row(keyboard, 10, LV_PART_MAIN);
-  lv_obj_set_style_pad_column(keyboard, 8, LV_PART_MAIN);
+  lv_obj_set_style_pad_column(keyboard, 4, LV_PART_MAIN);
 
   lv_obj_set_style_text_font(
-      keyboard, design::UiFont(&lv_font_montserrat_40), LV_PART_ITEMS);
+      keyboard, design::UiFont(&lv_font_montserrat_48), LV_PART_ITEMS);
   lv_obj_set_style_text_color(keyboard, design::kText, LV_PART_ITEMS);
   lv_obj_set_style_bg_color(keyboard, design::kMainPanel, LV_PART_ITEMS);
   lv_obj_set_style_bg_opa(keyboard, LV_OPA_COVER, LV_PART_ITEMS);
   lv_obj_set_style_bg_color(keyboard, design::kMainSelected,
                             LV_PART_ITEMS | LV_STATE_PRESSED);
-  lv_obj_set_style_radius(keyboard, 16, LV_PART_ITEMS);
+  lv_obj_set_style_radius(keyboard, 18, LV_PART_ITEMS);
   lv_obj_set_style_border_width(keyboard, 0, LV_PART_ITEMS);
   lv_obj_set_style_shadow_width(keyboard, 0, LV_PART_ITEMS);
 

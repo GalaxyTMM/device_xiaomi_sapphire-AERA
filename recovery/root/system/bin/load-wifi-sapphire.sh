@@ -21,25 +21,30 @@ setup_ram_rfs() {
              /tmp/aera_rfs/rfs/shared /tmp/aera_rfs/hlos_rfs/shared \
              /tmp/aera_rfs/tombstones/modem /tmp/aera_rfs/tombstones/wpss \
              /tmp/aera_rfs/tombstones/lpass /tmp/aera_rfs/tombstones/cdsp 2>/dev/null || true
-    chmod -R 0775 /tmp/aera_rfs 2>/dev/null || true
+    chmod -R 0777 /tmp/aera_rfs 2>/dev/null || true
+    chmod 0755 /vendor /vendor/firmware_mnt /vendor/firmware 2>/dev/null || true
     for pair in mpss:modem wpss:wpss adsp:lpass cdsp:cdsp; do
         sub="${pair%%:*}"
         dumpdir="${pair##*:}"
         base="/vendor/rfs/msm/${sub}"
         mkdir -p "${base}/readonly/vendor" 2>/dev/null || true
+        chmod 0755 /vendor/rfs /vendor/rfs/msm "${base}" "${base}/readonly" "${base}/readonly/vendor" 2>/dev/null || true
         ln -sfn /tmp/aera_rfs/hlos_rfs/shared "${base}/hlos" 2>/dev/null || true
         ln -sfn "/tmp/aera_rfs/tombstones/${dumpdir}" "${base}/ramdumps" 2>/dev/null || true
         ln -sfn "/tmp/aera_rfs/rfs/msm/${sub}" "${base}/readwrite" 2>/dev/null || true
         ln -sfn /tmp/aera_rfs/rfs/shared "${base}/shared" 2>/dev/null || true
         ln -sfn /vendor/firmware_mnt "${base}/readonly/firmware" 2>/dev/null || true
         ln -sfn /vendor/firmware "${base}/readonly/vendor/firmware" 2>/dev/null || true
+        ln -sfn /vendor/firmware_mnt "${base}/readonly/vendor/firmware_mnt" 2>/dev/null || true
     done
     if ! grep -q " /mnt/vendor/persist " /proc/mounts 2>/dev/null; then
         mkdir -p /mnt/vendor/persist 2>/dev/null || true
+        chmod 0755 /mnt /mnt/vendor /mnt/vendor/persist 2>/dev/null || true
         [ -e /mnt/vendor/persist/rfs ] || ln -s /tmp/aera_rfs/rfs /mnt/vendor/persist/rfs 2>/dev/null || true
         [ -e /mnt/vendor/persist/hlos_rfs ] || ln -s /tmp/aera_rfs/hlos_rfs /mnt/vendor/persist/hlos_rfs 2>/dev/null || true
     fi
     mkdir -p /data/vendor/tombstones/rfs 2>/dev/null || true
+    chmod 0755 /data/vendor /data/vendor/tombstones /data/vendor/tombstones/rfs 2>/dev/null || true
     for d in modem wpss lpass cdsp; do
         [ -e "/data/vendor/tombstones/rfs/$d" ] || ln -s "/tmp/aera_rfs/tombstones/$d" "/data/vendor/tombstones/rfs/$d" 2>/dev/null || true
     done
