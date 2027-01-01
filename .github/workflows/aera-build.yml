@@ -49,10 +49,10 @@ jobs:
           echo "=== Disk after cleanup ==="
           df -h
 
-      - name: Set up 16GB swap
+      - name: Set up 20GB swap
         uses: pierotofy/set-swap-space@master
         with:
-          swap-size-gb: 16
+          swap-size-gb: 20
 
       - name: Tune swappiness
         run: sudo sysctl -w vm.swappiness=1 || true
@@ -566,7 +566,7 @@ jobs:
           lunch "twrp_sapphire-bp2a-${{ github.event.inputs.BUILD_VARIANT }}"
           # Log periodic RAM/swap/disk stats so OOM or disk issues are visible immediately
           (
-            while sleep 120; do
+            while sleep 60; do
               echo "=== [monitor $(date -u +%H:%M:%S)] ==="
               free -h | head -n 3
               df -h / | tail -n 1
@@ -578,13 +578,19 @@ jobs:
           free -h
           df -h /
           nproc
-          # Lower CPU/IO priority of this shell (inherited by mka children) and reserve 1 vCPU
-          # so GitHub Runner.Listener never starves or drops heartbeat during heavy C++ linking.
+          # Lower CPU/IO priority of this shell (inherited by mka children), cap glibc
+          # malloc arenas, and limit parallelism to 2 jobs on <=20GB RAM runners so
+          # heavy C++/lld linking never OOM-thrashing starves GitHub Runner.Listener.
+          export MALLOC_ARENA_MAX=2
           renice -n 15 -p $$ >/dev/null 2>&1 || true
           ionice -c2 -n7 -p $$ >/dev/null 2>&1 || true
+          MEM_GB="$(awk '/MemTotal:/ {printf "%d", $2/1024/1024}' /proc/meminfo)"
           BUILD_JOBS="$(nproc)"
           [ "$BUILD_JOBS" -ge 4 ] && BUILD_JOBS=$((BUILD_JOBS - 1))
-          echo "Using BUILD_JOBS=$BUILD_JOBS (nproc=$(nproc))"
+          if [ "${MEM_GB:-16}" -le 20 ] && [ "$BUILD_JOBS" -gt 2 ]; then
+            BUILD_JOBS=2
+          fi
+          echo "Using BUILD_JOBS=$BUILD_JOBS (nproc=$(nproc), mem=${MEM_GB}GiB, MALLOC_ARENA_MAX=$MALLOC_ARENA_MAX)"
           mka adbd recoveryimage -j"$BUILD_JOBS"
           kill "$MON_PID" 2>/dev/null || true
           echo "=== Output directory ==="
